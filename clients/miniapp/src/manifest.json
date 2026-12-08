@@ -1,0 +1,17 @@
+{
+  "name": "Paperduck",
+  "appid": "__UNI__PAPERDUCK",
+  "description": "家庭墨水屏看板",
+  "versionName": "0.1.0",
+  "versionCode": "100",
+  "uniStatistics": {
+    "enable": false
+  },
+  "mp-weixin": {
+    "appid": "",
+    "setting": {
+      "urlCheck": true
+    },
+    "usingComponents": true
+  }
+}

@@ -1,0 +1,19 @@
+services:
+  paperduck:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      # Default is loopback. Set a specific LAN IP to permit household devices.
+      - "${PAPERDUCK_HOST_BIND:-127.0.0.1}:3000:3000"
+    environment:
+      PAPERDUCK_ADMIN_TOKEN: ${PAPERDUCK_ADMIN_TOKEN:?Set PAPERDUCK_ADMIN_TOKEN in .env first}
+      PAPERDUCK_TIMEZONE: ${PAPERDUCK_TIMEZONE:-Asia/Shanghai}
+      RUST_LOG: paperduck=info,tower_http=info
+    volumes:
+      - paperduck-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  paperduck-data:

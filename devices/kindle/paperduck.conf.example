@@ -1,0 +1,11 @@
+SERVER_URL='http://192.168.3.150:3000'
+# Only enable plain HTTP on a trusted LAN. Never disable TLS certificate verification.
+ALLOW_HTTP=1
+DEVICE_ID='copy-device-id-from-admin'
+DEVICE_TOKEN='copy-device-token-not-admin-token'
+STATE_DIR='/mnt/us/paperduck/state'
+FBINK='/mnt/us/extensions/FBInk/bin/fbink'
+INTERVAL=900
+FULL_REFRESH_EVERY=12
+# First verify battery, powerd and Wi-Fi wakeup on the actual firmware.
+SLEEP_MODE=sleep

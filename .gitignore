@@ -1,0 +1,9 @@
+/target/
+/data/
+.env
+.DS_Store
+__pycache__/
+.playwright-mcp/
+clients/miniapp/node_modules/
+clients/miniapp/dist/
+*.sqlite*
