@@ -1,6 +1,6 @@
 // The app's styled controls, built on nsh/base. Pages use these instead of styling
 // base components themselves; colors come from theme.json only.
-import { Text, View } from "nsh";
+import { type JSX, Text, View } from "nsh";
 import { Button as BaseButton, DatePicker, Input, Select } from "nsh/base";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";

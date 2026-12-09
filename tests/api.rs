@@ -435,3 +435,62 @@ async fn static_assets_and_body_limits() {
         StatusCode::PAYLOAD_TOO_LARGE
     );
 }
+
+#[tokio::test]
+async fn web_client_is_served_same_origin_under_app() {
+    let (_, state, dir) = setup().await;
+    let site = dir.path().join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(site.join("index.html"), "<!doctype html><title>Paperduck</title>").unwrap();
+    std::fs::write(site.join("nsh.0123456789.wasm"), b"\0asm\x01\0\0\0").unwrap();
+    std::fs::write(site.join("app.0123456789.js"), "export {}").unwrap();
+    std::fs::write(site.join("app.0123456789.js.br"), b"br-bytes").unwrap();
+    let app = paperduck::router_with_web_app(state, Some(site));
+
+    let (status, headers, _) = call(&app, "GET", "/app", None, None).await;
+    assert_eq!(status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(headers["location"], "/app/");
+
+    let (status, headers, body) = call(&app, "GET", "/app/", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(String::from_utf8(body).unwrap().contains("Paperduck"));
+    assert_eq!(headers["cache-control"], "no-cache");
+    let csp = headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("'wasm-unsafe-eval'") && csp.contains("connect-src 'self'"));
+
+    let (status, headers, _) = call(&app, "GET", "/app/nsh.0123456789.wasm", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/wasm");
+    assert_eq!(headers["cache-control"], "public, max-age=31536000, immutable");
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/app/app.0123456789.js")
+                .header("accept-encoding", "br")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["content-encoding"], "br");
+
+    assert_eq!(
+        call(&app, "GET", "/app/missing.js", None, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // The admin page keeps its strict policy, and the API still needs the token.
+    let (_, headers, _) = call(&app, "GET", "/", None, None).await;
+    assert!(!headers["content-security-policy"].to_str().unwrap().contains("wasm"));
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(
+        call(&app, "GET", "/api/dashboard", None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn web_client_route_is_absent_by_default() {
+    let (app, _, _dir) = setup().await;
+    assert_eq!(call(&app, "GET", "/app/", None, None).await.0, StatusCode::NOT_FOUND);
+}

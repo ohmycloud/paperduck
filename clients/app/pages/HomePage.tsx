@@ -1,0 +1,71 @@
+import { signal, Scroll, Text, View } from "nsh";
+import { Tab, Tabs } from "nsh/base";
+import { currentNotice, currentSnapshot, disconnect, dismissNotice, isBusy, refresh } from "../store";
+import { AppButton } from "../ui";
+import { ChoresPage } from "./ChoresPage";
+import { IngredientsPage } from "./IngredientsPage";
+
+type Section = "ingredients" | "chores";
+
+function NoticeBanner() {
+  return (
+    <If when={currentNotice()}>
+      {(notice) => (
+        <View
+          role="alert"
+          testID="notice"
+          class={`flex-row items-center justify-between gap-3 rounded-(--radius) px-4 py-3 ${
+            notice().kind === "error" ? "bg-destructive/10" : "bg-primary/10"
+          }`}
+        >
+          <Text class={`flex-1 text-sm ${notice().kind === "error" ? "text-destructive" : "text-primary"}`}>{notice().text}</Text>
+          <AppButton label="知道了" size="sm" variant="ghost" onPress={dismissNotice} />
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** The household's dashboard data, once connected. */
+export function HomePage() {
+  const section = signal<Section>("ingredients");
+  const pending = () => currentSnapshot()?.chores.filter((c) => !c.completed).length ?? 0;
+  const tab = (value: Section, label: string) => (
+    <Tab
+      selected={section() === value}
+      onPress={() => section.set(value)}
+      testID={`tab-${value}`}
+      class="group flex-1 items-center rounded-(--radius) px-3 py-2"
+    >
+      <Text class="text-base text-muted-foreground group-selected:font-semibold group-selected:text-foreground">{label}</Text>
+    </Tab>
+  );
+  return (
+    <Scroll class="flex-1" contentClass="w-full max-w-3xl self-center gap-4 px-4 pt-6 pb-10">
+      <View class="flex-row items-end justify-between gap-3">
+        <View class="flex-1 gap-1">
+          <Text class="text-xs font-medium tracking-widest text-muted-foreground">PAPERDUCK / 家的日常</Text>
+          <Text class="text-2xl font-semibold text-foreground">{currentSnapshot()?.config.title ?? ""}</Text>
+          <Text class="text-sm text-muted-foreground" testID="summary">
+            {currentSnapshot()?.date ?? ""} · {currentSnapshot()?.ingredients.length ?? 0} 份食材 · {pending()} 件待办
+          </Text>
+        </View>
+        <View class="flex-row gap-1">
+          <AppButton label="刷新" size="sm" variant="secondary" onPress={() => refresh()} disabled={isBusy()} testID="refresh" />
+          <AppButton label="退出" size="sm" variant="ghost" onPress={disconnect} testID="disconnect" />
+        </View>
+      </View>
+      <NoticeBanner />
+      <Tabs class="flex-row gap-1 rounded-(--radius) bg-muted p-1" indicatorClass="inset-y-1 rounded-(--radius) bg-background">
+        {tab("ingredients", "冰箱食材")}
+        {tab("chores", "家庭待办")}
+      </Tabs>
+      <If when={section() === "ingredients"} else={<ChoresPage />}>
+        <IngredientsPage />
+      </If>
+      <Text class="text-center text-xs text-muted-foreground">
+        修改会在墨水屏下次联网拉取时显示。设备注册与显示设置请使用 Web 管理页。
+      </Text>
+    </Scroll>
+  );
+}

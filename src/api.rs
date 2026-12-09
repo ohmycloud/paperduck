@@ -15,10 +15,24 @@ use axum::{
 };
 use serde_json::json;
 use subtle::ConstantTimeEq;
-use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
+use std::path::PathBuf;
+use tower_http::{
+    limit::RequestBodyLimitLayer,
+    services::ServeDir,
+    trace::TraceLayer,
+};
 use uuid::Uuid;
 
+/// Where the multi-platform client's web build (`nsh package --target web`) is served.
+pub const WEB_APP_PATH: &str = "/app";
+
 pub fn router(state: AppState) -> Router {
+    router_with_web_app(state, None)
+}
+
+/// The router, also serving the Native Shell web client from `web_app_dir` under `/app/`
+/// when given: same origin as `/api`, so the browser needs no CORS.
+pub fn router_with_web_app(state: AppState, web_app_dir: Option<PathBuf>) -> Router {
     let admin = Router::new()
         .route("/dashboard", get(dashboard))
         .route("/ingredients", get(ingredients).post(create_ingredient))
@@ -37,7 +51,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/devices/{id}/frame", get(preview_frame))
         .route_layer(middleware::from_fn_with_state(state.clone(), admin_auth));
-    Router::new()
+    let mut app = Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
@@ -63,25 +77,60 @@ pub fn router(state: AppState) -> Router {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/health", get(health))
         .route("/device/{id}/frame", get(device_frame))
-        .nest("/api", admin)
-        .layer(RequestBodyLimitLayer::new(32 * 1024))
+        .nest("/api", admin);
+    if let Some(dir) = web_app_dir {
+        // The client has no in-app paths, so a missing file is a plain 404 (no SPA fallback).
+        let files = ServeDir::new(dir)
+            .precompressed_br()
+            .precompressed_gzip()
+            .append_index_html_on_directories(true);
+        app = app
+            .route(
+                WEB_APP_PATH,
+                get(|| async { axum::response::Redirect::permanent("/app/") }),
+            )
+            .nest_service("/app/", files);
+    }
+    app.layer(RequestBodyLimitLayer::new(32 * 1024))
         .layer(middleware::from_fn(security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
+/// The web client runs a WebAssembly engine and makes `blob:`/`data:` images (docs/clients.md).
+const WEB_APP_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const ADMIN_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
 async fn security_headers(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
+    let success = response.status().is_success();
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let web_app = path.starts_with("/app/");
+    // Content-addressed web client files never change; its page and manifest are revalidated.
+    let immutable = web_app
+        && success
+        && !(path.ends_with('/') || path.ends_with(".html") || path.ends_with(".webmanifest"))
+        && headers
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| !v.as_bytes().starts_with(b"text/html"));
+    let cache = if immutable {
+        "public, max-age=31536000, immutable"
+    } else if web_app {
+        "no-cache"
+    } else {
+        "no-store"
+    };
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    headers.insert("content-security-policy", HeaderValue::from_static(
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-    ));
+    headers.insert(
+        "content-security-policy",
+        HeaderValue::from_static(if web_app { WEB_APP_CSP } else { ADMIN_CSP }),
+    );
     response
 }
 fn bearer(headers: &HeaderMap) -> Option<&str> {

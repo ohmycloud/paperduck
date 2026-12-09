@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { AppButton, Card, TextField } from "../ui";
 import { connect, isBusy, rememberedBaseUrl } from "../store";
 
@@ -9,7 +9,7 @@ export function ConnectPage() {
   // The remembered address arrives asynchronously from Storage; take it once, unless the user typed already.
   effect(() => {
     const saved = rememberedBaseUrl();
-    if (saved && !baseUrl.peek()) baseUrl.set(saved);
+    if (saved && !untracked(baseUrl)) baseUrl.set(saved);
   });
   const submit = () => {
     connect(baseUrl(), token()).then((ok) => {
