@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View } from "nsh";
+import { Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import { type Chore, type ChoreInput, daysBetween } from "../api";
 import { currentSnapshot, isBusy, removeChore, saveChore, toggleChore } from "../store";
@@ -35,7 +35,7 @@ function ChoreRow(props: { chore: Chore; onEdit: () => void }) {
   };
   return (
     <Card testID={`chore-${props.chore.id}`}>
-      <View class="flex-row items-start justify-between gap-3">
+      <View class={`${windowSize().width < 600 ? "flex-col" : "flex-row"} items-start justify-between gap-3`}>
         <View class="flex-1 gap-1">
           <Text class={`text-lg font-semibold ${props.chore.completed ? "text-muted-foreground line-through" : "text-card-foreground"}`}>
             {props.chore.completed ? "✓ " : "○ "}
@@ -117,12 +117,14 @@ export function ChoresPage() {
         }}
         accessibilityLabel="编辑待办"
         presentation="pageSheet"
-        class="w-full max-w-lg self-center gap-3 rounded-(--radius) bg-popover p-5"
+        class="w-full max-w-lg self-center rounded-(--radius) bg-popover"
         backdropClass="bg-foreground/30"
       >
-        <If when={draft() !== null}>
-          <ChoreEditor initial={draft()!} onSave={save} onCancel={() => draft.set(null)} />
-        </If>
+        <Scroll style={{ maxHeight: windowSize().height * 0.8 }} contentClass="p-5 pb-[calc(1.25rem+env(keyboard-inset-height))]">
+          <If when={draft() !== null}>
+            <ChoreEditor initial={draft()!} onSave={save} onCancel={() => draft.set(null)} />
+          </If>
+        </Scroll>
       </Dialog>
     </View>
   );

@@ -6,4 +6,6 @@ __pycache__/
 .playwright-mcp/
 clients/miniapp/node_modules/
 clients/miniapp/dist/
+clients/app/.nsh/
+clients/app/dist/
 *.sqlite*

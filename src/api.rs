@@ -14,13 +14,9 @@ use axum::{
     routing::{get, put},
 };
 use serde_json::json;
-use subtle::ConstantTimeEq;
 use std::path::PathBuf;
-use tower_http::{
-    limit::RequestBodyLimitLayer,
-    services::ServeDir,
-    trace::TraceLayer,
-};
+use subtle::ConstantTimeEq;
+use tower_http::{limit::RequestBodyLimitLayer, services::ServeDir, trace::TraceLayer};
 use uuid::Uuid;
 
 /// Where the multi-platform client's web build (`nsh package --target web`) is served.

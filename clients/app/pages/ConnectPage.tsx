@@ -1,6 +1,7 @@
 import { effect, signal, Text, untracked, View } from "nsh";
 import { AppButton, Card, TextField } from "../ui";
 import { connect, isBusy, rememberedBaseUrl } from "../store";
+import { browserServer } from "../environment";
 
 /** Server address and household admin token. The token stays in memory only. */
 export function ConnectPage() {
@@ -31,6 +32,9 @@ export function ConnectPage() {
           keyboardType="url"
           testID="base-url"
         />
+        <If when={browserServer() !== null}>
+          <Text class="text-sm text-muted-foreground">Web 版使用当前网站的服务地址，无需另填 NAS 地址。</Text>
+        </If>
         <TextField
           label="家庭管理令牌"
           value={token()}

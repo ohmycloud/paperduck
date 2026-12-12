@@ -1,0 +1,75 @@
+name: NSH clients
+
+on:
+  push:
+    paths: ["clients/app/**", ".github/workflows/clients.yml"]
+  pull_request:
+    paths: ["clients/app/**", ".github/workflows/clients.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: web, os: ubuntu-24.04, artifact: "clients/app/dist/web/" }
+          - { target: android, os: ubuntu-24.04, artifact: "clients/app/dist/android/*.apk" }
+          - { target: ios-simulator, os: macos-15, artifact: "clients/app/dist/ios-simulator/*.zip" }
+          - { target: macos, os: macos-15, artifact: "clients/app/dist/macos/*.zip" }
+          - { target: windows, os: windows-2025, artifact: "clients/app/dist/windows/*.zip" }
+          - { target: linux, os: ubuntu-24.04, artifact: "clients/app/dist/linux/*.tar.gz" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSH 0.9.0 (Unix)
+        if: runner.os != 'Windows'
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          curl -fsSL https://nsh.dev/install.sh -o /tmp/install-nsh.sh
+          sh /tmp/install-nsh.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install NSH 0.9.0 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          Invoke-WebRequest https://nsh.dev/install.ps1 -OutFile "$env:RUNNER_TEMP/install-nsh.ps1"
+          & "$env:RUNNER_TEMP/install-nsh.ps1"
+          "$env:LOCALAPPDATA/nsh/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install Linux libraries
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libssl-dev pkg-config
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        if: matrix.target == 'android'
+      - name: Install Android build tools
+        if: matrix.target == 'android'
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Check and test shared code
+        if: matrix.target == 'web'
+        run: |
+          nsh --version
+          nsh check clients/app
+          nsh test clients/app
+      - name: Package
+        run: nsh package clients/app --target ${{ matrix.target }} --out clients/app/dist/${{ matrix.target }}
+      - name: Archive Apple bundle with executable permissions
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent clients/app/dist/${{ matrix.target }}/Paperduck.app clients/app/dist/${{ matrix.target }}/Paperduck.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paperduck-${{ matrix.target }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

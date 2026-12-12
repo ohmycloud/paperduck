@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View } from "nsh";
+import { Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import {
   CATEGORIES,
@@ -71,7 +71,7 @@ function FreshnessBadge(props: { item: Ingredient }) {
 function IngredientRow(props: { item: Ingredient; onEdit: () => void }) {
   return (
     <Card testID={`ingredient-${props.item.id}`}>
-      <View class="flex-row items-start justify-between gap-3">
+      <View class={`${windowSize().width < 600 ? "flex-col" : "flex-row"} items-start justify-between gap-3`}>
         <View class="flex-1 gap-1">
           <Text class="text-lg font-semibold text-card-foreground">
             {props.item.name} · {props.item.quantity}
@@ -135,7 +135,7 @@ export function IngredientsPage() {
   };
   return (
     <View class="gap-3">
-      <View class="flex-row items-center justify-between">
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
         <Text class="text-sm text-muted-foreground">按到期日排序 · 过期食材不参与推荐</Text>
         <AppButton label="＋ 添加食材" size="sm" onPress={() => draft.set(blankDraft(today()))} disabled={isBusy()} testID="add-ingredient" />
       </View>
@@ -151,12 +151,14 @@ export function IngredientsPage() {
         }}
         accessibilityLabel="编辑食材"
         presentation="pageSheet"
-        class="w-full max-w-lg self-center gap-3 rounded-(--radius) bg-popover p-5"
+        class="w-full max-w-lg self-center rounded-(--radius) bg-popover"
         backdropClass="bg-foreground/30"
       >
-        <If when={draft() !== null}>
-          <IngredientEditor initial={draft()!} onSave={save} onCancel={() => draft.set(null)} />
-        </If>
+        <Scroll style={{ maxHeight: windowSize().height * 0.8 }} contentClass="p-5 pb-[calc(1.25rem+env(keyboard-inset-height))]">
+          <If when={draft() !== null}>
+            <IngredientEditor initial={draft()!} onSave={save} onCancel={() => draft.set(null)} />
+          </If>
+        </Scroll>
       </Dialog>
     </View>
   );

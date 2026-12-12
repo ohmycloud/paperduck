@@ -1,4 +1,4 @@
-import { signal, Scroll, Text, View } from "nsh";
+import { signal, Scroll, Text, View, windowSize } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { currentNotice, currentSnapshot, disconnect, dismissNotice, isBusy, refresh } from "../store";
 import { AppButton } from "../ui";
@@ -42,7 +42,7 @@ export function HomePage() {
   );
   return (
     <Scroll class="flex-1" contentClass="w-full max-w-3xl self-center gap-4 px-4 pt-6 pb-10">
-      <View class="flex-row items-end justify-between gap-3">
+      <View class={`${windowSize().width < 600 ? "flex-col" : "flex-row items-end"} justify-between gap-3`}>
         <View class="flex-1 gap-1">
           <Text class="text-xs font-medium tracking-widest text-muted-foreground">PAPERDUCK / 家的日常</Text>
           <Text class="text-2xl font-semibold text-foreground">{currentSnapshot()?.config.title ?? ""}</Text>

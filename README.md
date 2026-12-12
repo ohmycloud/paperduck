@@ -11,13 +11,14 @@
 - 家庭待办新增／编辑／完成／撤销／删除，负责人和截止日期。
 - 响应式 Web 管理页（编译进二进制），手机浏览器即可操作。
 - uni-app 微信小程序源码，可编译为 mp-weixin；连接方式为局域网管理令牌。
+- Native Shell 0.9.0 共享客户端：Android、iOS、Web、macOS、Windows、Linux 的食材／待办管理、后台恢复与网络恢复；[运行、打包和部署](docs/clients.md)。
 - Kindle PW3 profile（1072×1448）及横竖屏尺寸，SVG → resvg → Floyd–Steinberg 16 灰阶 PNG。
 - 设备独立令牌（数据库仅存 SHA-256），撤销设备后失效；独立配置／恢复跟随家庭。
 - 数据变更触发后台预渲染，每分钟检查日期变化；首次请求可按需渲染；每台设备仅保留一份内存缓存，最多两路并行渲染。
 - 设备接口 ETag／304、下次拉取间隔；Kindle 脚本失败保留旧画面。
 - Rust API／渲染测试、Python Kindle 协议测试、Docker 配置。
 
-**尚未完成**：Kindle 真机残影／唤醒／电池验收、微信真机与正式发布、微信登录／JWT／成员角色、多家庭、完整黄历、天气行情、营养推荐、彩色屏、相册与宠物、原生 App。没有用模拟数据冒充这些功能。详见 [里程碑](docs/milestones.md)。
+**尚未完成**：Kindle 真机残影／唤醒／电池验收、微信真机与正式发布、微信登录／JWT／成员角色、多家庭、完整黄历、天气行情、营养推荐、彩色屏、相册与宠物，以及跨平台客户端的全量真机验收和签名发行。详见 [里程碑](docs/milestones.md)。
 
 ## 1. 本地运行
 
@@ -94,6 +95,8 @@ cargo test --locked
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 sh -n devices/kindle/paperduck.sh
 node --check web/app.js
+nsh check clients/app
+nsh test clients/app
 cd clients/miniapp && npm ci && npm run build:mp-weixin
 ```
 
@@ -112,6 +115,7 @@ src/
 migrations/    SQLite schema（预留 household_id）
 web/           内嵌手机友好管理页，无 JS 构建步骤
 clients/miniapp/ uni-app 微信小程序
+clients/app/   NSH 0.9.0 跨平台客户端（Android/iOS/Web/桌面）
 devices/kindle/ BusyBox shell + curl + FBInk
 tests/         API / 渲染 / 设备协议回归
 docs/          API、架构、硬件接入与里程碑
@@ -119,4 +123,4 @@ docs/          API、架构、硬件接入与里程碑
 
 小程序上游构建工具链仍有已知 npm 安全告警，正式发布前需处理；详见 [安全与依赖记录](docs/security.md)。GitHub Actions 配置已包含后端检查和小程序编译，但远程 CI 尚未运行。
 
-进一步阅读：[架构与边界](docs/architecture.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。
+进一步阅读：[架构与边界](docs/architecture.md) · [客户端](docs/clients.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。

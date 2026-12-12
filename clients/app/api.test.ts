@@ -25,6 +25,11 @@ test("server addresses are a root without path", () => {
   expect(normalizeBaseUrl("http://nas/api")).toBe(null);
   expect(normalizeBaseUrl("192.168.1.10:3000")).toBe(null);
   expect(normalizeBaseUrl("http://user@nas")).toBe(null);
+  expect(normalizeBaseUrl("http://[fd00::1]:3000/")).toBe("http://[fd00::1]:3000");
+  expect(normalizeBaseUrl("http://nas:99999")).toBe(null);
+  expect(normalizeBaseUrl("http://nas:abc")).toBe(null);
+  expect(normalizeBaseUrl("http://nas\\api")).toBe(null);
+  expect(normalizeBaseUrl("http://nas?token=secret")).toBe(null);
 });
 
 test("ingredient validation mirrors the server", () => {

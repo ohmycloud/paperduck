@@ -441,7 +441,11 @@ async fn web_client_is_served_same_origin_under_app() {
     let (_, state, dir) = setup().await;
     let site = dir.path().join("site");
     std::fs::create_dir_all(&site).unwrap();
-    std::fs::write(site.join("index.html"), "<!doctype html><title>Paperduck</title>").unwrap();
+    std::fs::write(
+        site.join("index.html"),
+        "<!doctype html><title>Paperduck</title>",
+    )
+    .unwrap();
     std::fs::write(site.join("nsh.0123456789.wasm"), b"\0asm\x01\0\0\0").unwrap();
     std::fs::write(site.join("app.0123456789.js"), "export {}").unwrap();
     std::fs::write(site.join("app.0123456789.js.br"), b"br-bytes").unwrap();
@@ -461,7 +465,10 @@ async fn web_client_is_served_same_origin_under_app() {
     let (status, headers, _) = call(&app, "GET", "/app/nsh.0123456789.wasm", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["content-type"], "application/wasm");
-    assert_eq!(headers["cache-control"], "public, max-age=31536000, immutable");
+    assert_eq!(
+        headers["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
 
     let response = app
         .clone()
@@ -481,7 +488,12 @@ async fn web_client_is_served_same_origin_under_app() {
     );
     // The admin page keeps its strict policy, and the API still needs the token.
     let (_, headers, _) = call(&app, "GET", "/", None, None).await;
-    assert!(!headers["content-security-policy"].to_str().unwrap().contains("wasm"));
+    assert!(
+        !headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("wasm")
+    );
     assert_eq!(headers["cache-control"], "no-store");
     assert_eq!(
         call(&app, "GET", "/api/dashboard", None, None).await.0,
@@ -492,5 +504,8 @@ async fn web_client_is_served_same_origin_under_app() {
 #[tokio::test]
 async fn web_client_route_is_absent_by_default() {
     let (app, _, _dir) = setup().await;
-    assert_eq!(call(&app, "GET", "/app/", None, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&app, "GET", "/app/", None, None).await.0,
+        StatusCode::NOT_FOUND
+    );
 }

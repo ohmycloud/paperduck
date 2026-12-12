@@ -115,7 +115,14 @@ export function validateChore(input: ChoreInput): string | null {
 /** Normalizes a server root address, or returns null when it is not `http(s)://host[:port]`. */
 export function normalizeBaseUrl(value: string): string | null {
   const trimmed = value.trim().replace(/\/+$/, "");
-  return /^https?:\/\/[^\s/?#@]+(?::\d{1,5})?$/.test(trimmed) ? trimmed : null;
+  if (!/^https?:\/\//i.test(trimmed) || /[\s\\]/.test(trimmed)) return null;
+  try {
+    const url = new URL(trimmed);
+    if (!url.hostname || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
 }
 
 // --- Dates as the dashboard shows them.

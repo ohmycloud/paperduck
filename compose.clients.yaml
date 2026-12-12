@@ -1,0 +1,12 @@
+# Build the client first, then use alongside compose.yaml (docs/clients.md).
+services:
+  paperduck:
+    environment:
+      PAPERDUCK_APP_DIR: /app/client
+    volumes:
+      - type: bind
+        source: ./clients/app/dist/web/Paperduck
+        target: /app/client
+        read_only: true
+        bind:
+          create_host_path: false

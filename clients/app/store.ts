@@ -1,6 +1,7 @@
 // The app's state: its signals stay private here, pages read them through the
 // accessors and change them through the functions below.
 import { batch, signal, Storage } from "nsh";
+import { browserServer } from "./environment";
 import {
   ApiError,
   type Chore,
@@ -60,6 +61,11 @@ function messageOf(error: unknown): string {
 
 /** Loads the remembered server address. The token is never stored. */
 export async function restore() {
+  const origin = browserServer();
+  if (origin) {
+    savedBaseUrl.set(origin);
+    return;
+  }
   try {
     savedBaseUrl.set((await Storage.getItem(BASE_URL_KEY)) ?? "");
   } catch {
@@ -101,6 +107,10 @@ export function connect(baseUrlText: string, tokenText: string): Promise<boolean
   return run(async () => {
     const baseUrl = normalizeBaseUrl(baseUrlText);
     if (!baseUrl) throw new ApiError("invalid", "请输入完整的服务根地址，例如 http://192.168.1.10:3000（不含路径）");
+    const origin = browserServer();
+    if (origin && baseUrl !== origin) {
+      throw new ApiError("invalid", "Web 客户端须连接当前网站的服务地址；请从家庭服务的 /app/ 打开");
+    }
     const token = tokenText.trim();
     if (!token) throw new ApiError("invalid", "请输入家庭管理令牌");
     const client = new PaperduckApi({ baseUrl, token });

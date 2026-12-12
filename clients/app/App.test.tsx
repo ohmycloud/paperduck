@@ -83,6 +83,13 @@ function fakeServer() {
       Object.assign(chore, body, { version: chore.version + 1 });
       return { body: { version: chore.version } };
     },
+    [`DELETE ${BASE}/api/chores/*`]: (r: Request) => {
+      const at = chores.findIndex((c) => c.id === idOf(r.url));
+      if (at < 0) return { status: 404 };
+      if (chores[at].version !== versionOf(r.url)) return conflict;
+      chores.splice(at, 1);
+      return { status: 204 };
+    },
   };
   return { routes, ingredients, chores };
 }
@@ -96,6 +103,7 @@ async function connected(server = fakeServer(), platform: Platform = "ios") {
     platform,
     ...(desktop ? { width: 1024, height: 768 } : {}),
   });
+  await app.clear("id:base-url");
   await app.type("id:base-url", `${BASE}/`);
   await app.type("id:admin-token", TOKEN);
   await app.press("id:connect");
@@ -203,7 +211,7 @@ test("adds a chore", async () => {
   expect(server.chores.map((c) => c.title)).toContain("给猫咪换水");
 });
 
-for (const platform of ["android", "macos", "windows", "linux", "web"] as const) {
+for (const platform of ["ios", "android", "macos", "windows", "linux", "web"] as const) {
   test(`the editor flow works as ${platform}`, async () => {
     const { app, server } = await connected(fakeServer(), platform);
     await app.press("id:add-ingredient");
@@ -211,8 +219,74 @@ for (const platform of ["android", "macos", "windows", "linux", "web"] as const)
     await app.press("id:save-ingredient");
     await app.waitFor("text:食材已添加");
     expect(server.ingredients.map((i) => i.name)).toContain("豆腐");
+    await app.press("id:tab-chores");
+    await app.press("id:edit-fridge");
+    await app.clear("id:chore-assignee");
+    await app.type("id:chore-assignee", "小明");
+    await app.press("id:save-chore");
+    await app.waitFor("text:待办已更新");
+    expect(server.chores[0].assignee).toBe("小明");
+    await app.press("id:toggle-fridge");
+    await app.waitFor("text:撤销");
+    await app.press("id:remove-fridge");
+    await app.waitFor("text:已删除「清理冰箱」");
+    expect(server.chores.length).toBe(0);
   });
 }
+
+test("web defaults to its own server even when storage contains another address", async () => {
+  const server = fakeServer();
+  const app = await open("./App.tsx", {
+    platform: "web",
+    network: server.routes,
+    modules: { nsh: { "UrlScheme.url": `${BASE}/app/` } },
+    storage: { "paperduck.baseUrl": "http://old-nas:3000" },
+  });
+  await app.type("id:admin-token", TOKEN);
+  await app.press("id:connect");
+  await app.waitFor("id:summary");
+  expect(app.requests()[0].url).toBe(`${BASE}/api/dashboard`);
+});
+
+test("web rejects another origin before sending the token", async () => {
+  const app = await open("./App.tsx", { platform: "web", modules: { nsh: { "UrlScheme.url": `${BASE}/app/` } }, network: {} });
+  await app.clear("id:base-url");
+  await app.type("id:base-url", "https://elsewhere.example");
+  await app.type("id:admin-token", TOKEN);
+  await app.press("id:connect");
+  await app.waitFor("id:notice");
+  expect(app.texts().some((t) => t.includes("当前网站"))).toBe(true);
+  expect(app.requests().length).toBe(0);
+});
+
+test("returning to the foreground reloads changes made by another member", async () => {
+  const { app, server } = await connected();
+  await app.setLifecycle("background");
+  server.ingredients[0].quantity = 12;
+  await app.setLifecycle("active");
+  await app.waitFor("text:鸡蛋 · 12个");
+  expect(app.requests().filter((r) => r.url.endsWith("/api/dashboard")).length).toBe(2);
+});
+
+test("desktop wake and network recovery reload the dashboard", async () => {
+  const { app, server } = await connected(fakeServer(), "macos");
+  server.ingredients[0].quantity = 8;
+  await app.wake();
+  await app.waitFor("text:鸡蛋 · 8个");
+  await app.setNetworkState({ kind: "none" });
+  server.ingredients[0].quantity = 10;
+  await app.setNetworkState({ kind: "wifi" });
+  await app.waitFor("text:鸡蛋 · 10个");
+});
+
+test("Android back dismisses an editor without saving", async () => {
+  const { app } = await connected(fakeServer(), "android");
+  await app.press("id:add-ingredient");
+  await app.type("id:ingredient-name", "未保存的食材");
+  await app.back();
+  expect(app.shows("id:save-ingredient")).toBe(false);
+  expect(app.requests().some((r) => r.method === "POST")).toBe(false);
+});
 
 test("disconnecting forgets the data and returns to the connect page", async () => {
   const { app } = await connected();

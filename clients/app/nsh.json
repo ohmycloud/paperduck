@@ -3,7 +3,8 @@
   "id": "dev.paperduck.app",
   "version": "0.1.0",
   "build": 1,
-  "nsh": ">=0.7.2",
+  "nsh": "=0.9.0",
+  "entry": "App.tsx",
   "theme": "theme.json",
   "locales": ["zh-CN"],
   "window": {
@@ -11,8 +12,11 @@
     "defaultSize": { "width": 960, "height": 760 },
     "minSize": { "width": 360, "height": 560 }
   },
+  "application": { "quitMode": "lastWindowClosed" },
+  "web": { "base": "/app/" },
   "android": {
-    "usesCleartextTraffic": true
+    "usesCleartextTraffic": true,
+    "allowBackup": false
   },
   "ios": {
     "infoPlist": {
@@ -23,6 +27,7 @@
   },
   "macos": {
     "infoPlist": {
+      "NSLocalNetworkUsageDescription": "连接家里 NAS／树莓派上的 Paperduck 服务，管理墨水屏看板内容。",
       "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
     }
   }

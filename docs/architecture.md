@@ -3,7 +3,7 @@
 ## 数据流
 
 ```text
-Web / uni-app
+Web / uni-app / NSH（Android、iOS、桌面）
   └─ Bearer 管理令牌 → /api/* → 输入校验 → SQLite
                                       └─ Notify → 后台预渲染
 Kindle
@@ -13,7 +13,9 @@ Kindle
               └─ PNG SHA-256 ETag → 200 / 304 + X-Next-Refresh-Seconds
 ```
 
-这是一个模块化单体，不需要 Redis、Python sidecar 或浏览器来渲染。前端静态文件和数据库迁移均嵌入 Rust 二进制。外部资源只有数据库与字体。
+这是一个模块化单体，不需要 Redis、Python sidecar 或浏览器来渲染。基础 Web 管理页和数据库迁移嵌入 Rust 二进制；NSH Web 包可通过 `PAPERDUCK_APP_DIR` 从外部目录挂载到 `/app/`。其他外部资源为数据库与字体。
+
+`clients/app` 用 NSH 0.9.0 的同一份 TSX 提供移动、Web 和桌面界面。原生端使用用户填写的服务根地址，Web 自动选择当前 origin 并在发送令牌前校验同源；后端保持关闭跨域。窗口关闭退出、移动前台恢复、桌面睡眠唤醒和网络恢复由共享入口处理。构建、签名和部署见 [客户端指南](clients.md)。
 
 ## 数据和一致性
 
