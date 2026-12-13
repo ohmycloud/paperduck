@@ -111,7 +111,7 @@ vi /etc/paperduck/paperduck.env
 
 ```sh
 # 1. 健康检查
-curl -fsS http://<ROUTER_IP>:3000/healthz
+curl -fsS http://<ROUTER_IP>:3000/health
 
 # 2. 查看 procd 日志（确认无字体缺失警告）
 ssh root@<ROUTER_IP> 'logread -e paperduck | tail -n 30'
