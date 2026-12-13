@@ -1,124 +1,98 @@
 # OpenWrt 路由器部署指南
 
-Paperduck 可以编译为单个静态链接的 musl 二进制（约 6.8 MB，内置 SQLite、SQL 迁移与 Web 管理页），直接运行在 OpenWrt 路由器上，无需 Docker 或额外运行时依赖。
+Paperduck 可以编译为单个静态链接的 musl 二进制（约 6.8 MB，内置 SQLite、SQL 迁移与 Web 管理页），直接运行在任意 OpenWrt 路由器上（`aarch64`、`x86_64`、`armv7`），无需 Docker 或额外运行时依赖。
 
-## 1. 确认路由器架构与剩余空间
+## 1. 一键自动化部署（推荐）
 
-在路由器上执行：
-
-```sh
-uname -m
-df -h / /opt /mnt 2>/dev/null || df -h
-```
-
-架构与编译目标对照：
-
-| `uname -m` | 目标三元组 |
-|---|---|
-| `aarch64` | `aarch64-unknown-linux-musl`（默认） |
-| `x86_64` | `x86_64-unknown-linux-musl` |
-| `armv7l` | `armv7-unknown-linux-musleabihf` |
-
-建议预留至少 30 MB 可用空间（二进制 ~7 MB + 简体中文字体 10–20 MB + SQLite 数据）。如果路由器内置闪存紧张，建议将数据与字体放到外接 U 盘（如 `/mnt/sda1/paperduck`）。
-
-## 2. 本机静态交叉编译
-
-本机需要安装 `zig`、`cargo-zigbuild` 和对应 Rust musl target：
+本机准备好交叉编译环境后：
 
 ```sh
 brew install zig
 cargo install cargo-zigbuild
 ```
 
-执行打包脚本（默认构建 `aarch64-unknown-linux-musl`）：
+只需一条命令即可完成**新路由器首次安装、版本升级或 OpenWrt 固件重刷后的恢复**：
 
 ```sh
-./deploy/openwrt/build.sh
-# 若路由器为 x86_64：
-./deploy/openwrt/build.sh x86_64-unknown-linux-musl
+./deploy/openwrt/deploy.sh root@192.168.10.1
 ```
 
-脚本会：
-- 优先使用当前 `rustup` 工具链编译 Rust 代码，并通过 `cargo-zigbuild`（`zig cc`）交叉编译内置 SQLite；
-- 使用 Rust 自带的 `rust-lld` 完成最终静态链接，兼容 Zig 0.17+；
-- 将产物打包到 `dist/openwrt-<target>/`，包含：
-  - `paperduck`（静态 stripped 可执行文件）
-  - `paperduck.init`（OpenWrt `procd` 启动脚本）
-  - `paperduck.env.example`（生产环境变量模板）
-  - 若已预先构建 Native Shell Web 客户端（`clients/app/dist/web/index.html`），会自动一并复制到 `web-app/`。
+脚本会自动完成全部流程，且**完全幂等**：
+1. **自动探测目标路由器**：通过 SSH 连接复用（即使未配免密，全程只需输一次密码）探测 CPU 架构（`uname -m` → 自动匹配 `aarch64` / `x86_64` / `armv7`）、LAN IP 与目标分区剩余空间。
+2. **自动交叉编译**：调用 [build.sh](../deploy/openwrt/build.sh) 构建对应架构的静态 musl 包（若已有最新包可加 `--no-build` 复用）。
+3. **自动处理中文字体**：
+   - 升级时若路由器已有字体则自动跳过上传；
+   - macOS 本机首次部署时自动调用 [extract_macos_fonts.py](../deploy/openwrt/extract_macos_fonts.py) 从 `PingFang.ttc`（75 MB）中仅提取 `PingFang SC` Regular + Semibold 两份简体字重（合计 ~25 MB），缓存于 `dist/fonts-pingfang-sc/`；
+   - 也可通过 `--font /path/to/NotoSansSC` 指定任意自定义 `.ttf` / `.otf` / `.ttc` 文件或目录。
+4. **安全停服与配置保护**：
+   - 通过 SSH 管道原子写入二进制，不依赖路由器安装 `sftp-server` 或 `scp`；
+   - 更新前自动停服避免 `Text file busy`；
+   - 已有 `/etc/paperduck/paperduck.env` 与 SQLite 数据库**绝不覆盖**；首次安装时自动生成 64 位随机 `PAPERDUCK_ADMIN_TOKEN` 并绑定到路由器 LAN IP。
+5. **自动注册 `sysupgrade` 持久化**：幂等更新 `/etc/sysupgrade.conf`，保护配置与数据库在 OpenWrt 固件升级时不被清空。
+6. **自动启用自启与健康验收**：执行 `/etc/init.d/paperduck enable && start`，轮询 `/health` 并展示最新 `logread` 日志与磁盘余量。
 
-## 3. 准备中文字体
-
-OpenWrt 通常不自带中文字体，必须提供字体文件（否则墨水屏 PNG 中的中文会显示为空白）。
-
-服务端按以下家族名优先级匹配字体，且支持 `PAPERDUCK_FONT` 指向**目录**或单个字体文件：
-- `Noto Sans CJK SC`
-- `Noto Sans SC`
-- `Source Han Sans SC`
-- `PingFang SC`
-- `Heiti SC`
-- `Microsoft YaHei`
-
-推荐在 `/opt/paperduck/fonts/` 中放入 **Regular + Bold** 两份简体字重（如 `NotoSansSC-Regular.ttf` 和 `NotoSansSC-Bold.ttf`，或 `SourceHanSansSC-Regular.otf` + `SourceHanSansSC-Bold.otf`），让标题、状态徽章与正文的粗细层级清晰分明。
-
-> macOS 本地自带的 `/System/Library/Fonts/PingFang.ttc` 也可用于局域网自用验证（含多字重），但注意字体版权仅限个人设备本地使用，不要公开发布。
-
-## 4. 上传到 OpenWrt 并配置 procd 自启
-
-将 `<ROUTER_IP>` 替换为你的 OpenWrt 局域网 IP（例如 `192.168.1.1`），先在路由器创建目录：
+### 常用部署场景
 
 ```sh
-ssh root@<ROUTER_IP> 'mkdir -p /opt/paperduck/data /opt/paperduck/fonts /etc/paperduck'
+# 部署到其他 OpenWrt 路由器（例如指定外接 U 盘目录与自定义字体）
+./deploy/openwrt/deploy.sh \
+  --install-dir /mnt/sda1/paperduck \
+  --font ~/fonts/NotoSansSC \
+  root@192.168.1.1
+
+# 自定义 SSH 端口或私钥
+./deploy/openwrt/deploy.sh -p 2222 -i ~/.ssh/openwrt_key root@192.168.1.1
+
+# 仅升级程序（不重新编译时加 --no-build），保留现有配置、数据库与字体
+./deploy/openwrt/deploy.sh root@192.168.10.1
+
+# 迁移到新路由器时导入已有 SQLite 数据库（远程已存在数据库时默认拒绝覆盖，需显式 --force-db）
+./deploy/openwrt/deploy.sh --migrate-db ./paperduck-backup.sqlite root@192.168.1.1
 ```
 
-上传打包产物与字体（以 `aarch64` 为例）：
+## 2. OpenWrt 固件升级（`sysupgrade`）与持久化
+
+### 默认策略（推荐，适合所有内存规格的路由器）
+
+`deploy.sh` 默认在 `/etc/sysupgrade.conf` 中写入：
+
+```text
+# BEGIN paperduck
+/etc/paperduck/paperduck.env
+/opt/paperduck/data
+# END paperduck
+```
+
+- 升级前建议先做一次停服一致性备份：
+  ```sh
+  ./deploy/openwrt/deploy.sh --backup ./paperduck-backup-$(date +%F).sqlite root@192.168.10.1
+  ```
+- 刷完新 OpenWrt 固件（勾选「保留配置」）后，令牌和 SQLite 数据库会自动留在路由器上；此时重新执行一次：
+  ```sh
+  ./deploy/openwrt/deploy.sh --no-build root@192.168.10.1
+  ```
+  即可在数秒内恢复二进制、字体和 `procd` 开机自启，Kindle 无需重新配对。
+
+### 零操作跨升级保留（适合内存 ≥ 256 MB 的路由器）
+
+如果你希望固件升级后连二进制、字体和启动项也一起自动带过（无需再跑一次 `deploy.sh`），加上 `--sysupgrade-preserve-all`：
 
 ```sh
-scp dist/openwrt-aarch64-unknown-linux-musl/paperduck root@<ROUTER_IP>:/opt/paperduck/paperduck
-scp dist/openwrt-aarch64-unknown-linux-musl/paperduck.init root@<ROUTER_IP>:/etc/init.d/paperduck
-scp dist/openwrt-aarch64-unknown-linux-musl/paperduck.env.example root@<ROUTER_IP>:/etc/paperduck/paperduck.env
-# 上传你准备好的中文字体到 /opt/paperduck/fonts/
-scp /path/to/NotoSansSC-Regular.ttf /path/to/NotoSansSC-Bold.ttf root@<ROUTER_IP>:/opt/paperduck/fonts/
+./deploy/openwrt/deploy.sh --sysupgrade-preserve-all root@192.168.10.1
 ```
 
-（可选）如需迁移本机已有数据库，先停止本机服务，再拷贝 `data/paperduck.sqlite`（若存在 `-wal` / `-shm` 请一并拷贝，或先做 `sqlite3 data/paperduck.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"` 后仅拷贝主文件）：
+该选项会把 `/etc/paperduck/paperduck.env`、`/etc/init.d/paperduck`、`/etc/rc.d/S95paperduck` 以及整个安装目录写入 `/etc/sysupgrade.conf`。注意 `sysupgrade` 备份包会暂存在 `/tmp`（内存盘），若路由器 `/tmp` 小于 128 MB 脚本会给出警告。
+
+## 3. 查看管理令牌与登录 Web
+
+首次部署生成的管理令牌只写入路由器上的 `/etc/paperduck/paperduck.env`（权限 `600`），不会输出到脚本终端。查看方式：
 
 ```sh
-scp data/paperduck.sqlite root@<ROUTER_IP>:/opt/paperduck/data/paperduck.sqlite
+ssh root@192.168.10.1 'grep PAPERDUCK_ADMIN_TOKEN /etc/paperduck/paperduck.env'
 ```
 
-在本机生成强随机管理令牌：
-
-```sh
-openssl rand -hex 32
-```
-
-SSH 登录路由器，编辑 `/etc/paperduck/paperduck.env`（设置 `PAPERDUCK_BIND` 为路由器 LAN IP，例如 `192.168.1.1:3000`，填入刚生成的 `PAPERDUCK_ADMIN_TOKEN`），然后设置权限并启用服务：
-
-```sh
-ssh root@<ROUTER_IP>
-chmod 755 /opt/paperduck/paperduck /etc/init.d/paperduck
-chmod 600 /etc/paperduck/paperduck.env
-vi /etc/paperduck/paperduck.env
-
-/etc/init.d/paperduck enable
-/etc/init.d/paperduck start
-```
-
-## 5. 验证服务与安全检查
-
-在路由器或局域网主机验证：
-
-```sh
-# 1. 健康检查
-curl -fsS http://<ROUTER_IP>:3000/health
-
-# 2. 查看 procd 日志（确认无字体缺失警告）
-ssh root@<ROUTER_IP> 'logread -e paperduck | tail -n 30'
-```
-
-打开手机或电脑浏览器访问 `http://<ROUTER_IP>:3000`，使用 `PAPERDUCK_ADMIN_TOKEN` 登录：
-1. 检查食材与待办列表；
+在局域网手机或电脑浏览器打开 `http://<ROUTER_IP>:3000` 登录：
+1. 录入真实食材与待办；
 2. 进入「墨水屏设备」注册 Kindle PW3（1072×1448），保存一次性显示的 `DEVICE_ID` 与 `DEVICE_TOKEN`；
 3. 点击「预览」确认中文显示、粗细层级和反色警示徽章正常。
 
@@ -127,9 +101,9 @@ ssh root@<ROUTER_IP> 'logread -e paperduck | tail -n 30'
 - `/etc/paperduck/paperduck.env` 权限必须为 `600`；
 - 更换字体后需执行 `/etc/init.d/paperduck restart` 重建内存渲染缓存。
 
-## 6. 连接 Kindle PW3 联调
+## 4. 连接 Kindle PW3 联调
 
-在 Kindle PW3 上更新 `/mnt/us/paperduck/paperduck.conf`（参考 [Kindle 接入指南](kindle.md)）：
+在 Kindle PW3 上更新 `/mnt/us/paperduck/paperduck.conf`（详见 [Kindle 接入指南](kindle.md)）：
 
 ```sh
 SERVER_URL='http://<ROUTER_IP>:3000'
@@ -137,7 +111,7 @@ ALLOW_HTTP=1
 DEVICE_ID='<在 OpenWrt 管理页注册得到的设备 ID>'
 DEVICE_TOKEN='<对应设备令牌>'
 STATE_DIR='/mnt/us/paperduck/state'
-FBINK='/mnt/us/extensions/FBInk/bin/fbink'
+FBINK='/usr/bin/fbink'
 INTERVAL=900
 FULL_REFRESH_EVERY=12
 SLEEP_MODE=sleep
@@ -154,14 +128,16 @@ rm -f state/etag
 
 确认 Kindle 屏幕清晰显示最新排版后，再连续执行一次 `./paperduck.sh --once` 确认返回 304 不闪屏，随后启动后台常驻轮询。
 
-## 7. 升级与备份
+## 5. 仅本地交叉编译（离线打包）
+
+如果只需要离线生成安装包手动拷贝：
 
 ```sh
-# 备份（先停服保证 SQLite WAL 一致）
-ssh root@<ROUTER_IP> '/etc/init.d/paperduck stop'
-scp root@<ROUTER_IP>:/opt/paperduck/data/paperduck.sqlite ./paperduck-backup-$(date +%F).sqlite
-
-# 升级二进制并重启
-scp dist/openwrt-aarch64-unknown-linux-musl/paperduck root@<ROUTER_IP>:/opt/paperduck/paperduck
-ssh root@<ROUTER_IP> 'chmod 755 /opt/paperduck/paperduck && /etc/init.d/paperduck start'
+./deploy/openwrt/build.sh                          # 默认 aarch64-unknown-linux-musl
+./deploy/openwrt/build.sh x86_64-unknown-linux-musl
+./deploy/openwrt/build.sh armv7-unknown-linux-musleabihf
 ```
+
+产物位于 `dist/openwrt-<target>/`，包含静态 stripped 二进制 `paperduck`、`paperduck.init` 与 `paperduck.env.example`（若已预先构建 Native Shell Web 客户端 `clients/app/dist/web/index.html`，会自动一并打包到 `web-app/`）。
+
+字体匹配优先级：`Noto Sans CJK SC` > `Noto Sans SC` > `Source Han Sans SC` > `PingFang SC` > `Heiti SC` > `Microsoft YaHei`。推荐在字体目录中放入 Regular + Bold/Semibold 双字重。
