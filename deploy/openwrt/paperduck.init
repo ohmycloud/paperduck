@@ -1,0 +1,64 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG="/opt/paperduck/paperduck"
+ENV_FILE="/etc/paperduck/paperduck.env"
+
+load_env_file() {
+	local line key val
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+			""|\#*) continue ;;
+		esac
+		key="${line%%=*}"
+		val="${line#*=}"
+		# Strip optional matching single or double quotes.
+		case "$val" in
+			\"*\") val="${val#\"}"; val="${val%\"}" ;;
+			\'*\') val="${val#\'}"; val="${val%\'}" ;;
+		esac
+		case "$key" in
+			PAPERDUCK_BIND|PAPERDUCK_ADMIN_TOKEN|DATABASE_URL|PAPERDUCK_TIMEZONE|PAPERDUCK_FONT|PAPERDUCK_APP_DIR|RUST_LOG)
+				procd_append_param env "${key}=${val}"
+				if [ "$key" = "PAPERDUCK_ADMIN_TOKEN" ]; then
+					TOKEN_VAL="$val"
+				fi
+				;;
+		esac
+	done < "$ENV_FILE"
+}
+
+start_service() {
+	if [ ! -x "$PROG" ]; then
+		logger -t paperduck "Binary not executable: $PROG"
+		return 1
+	fi
+	if [ ! -r "$ENV_FILE" ]; then
+		logger -t paperduck "Config file missing: $ENV_FILE"
+		return 1
+	fi
+
+	mkdir -p /opt/paperduck/data
+
+	TOKEN_VAL=""
+	procd_open_instance paperduck
+	procd_set_param command "$PROG"
+	load_env_file
+	if [ -z "$TOKEN_VAL" ] || [ "$TOKEN_VAL" = "replace-with-at-least-32-random-hex-chars" ]; then
+		procd_close_instance
+		logger -t paperduck "PAPERDUCK_ADMIN_TOKEN is not configured in $ENV_FILE"
+		return 1
+	fi
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param file "$ENV_FILE"
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "network"
+}

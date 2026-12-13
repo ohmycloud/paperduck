@@ -72,7 +72,10 @@ npm run build:mp-weixin
 
 微信开发者工具导入 `dist/build/mp-weixin`，使用自己的 AppID。局域网调试与正式发布的 HTTPS／备案要求见该目录 README。**当前不是微信登录，也不能直接作为公开多用户产品发布。**
 
-## 4. NAS／树莓派 Docker 部署
+## 4. NAS／树莓派／OpenWrt 部署
+
+- **OpenWrt 路由器（推荐无 Docker 轻量部署）**：支持静态交叉编译单个 ~6.8 MB musl 二进制 + `procd` 开机自启，详见 [OpenWrt 部署指南](docs/openwrt.md)。
+- **NAS／树莓派 Docker 部署**：
 
 ```sh
 cp .env.example .env
@@ -116,6 +119,7 @@ migrations/    SQLite schema（预留 household_id）
 web/           内嵌手机友好管理页，无 JS 构建步骤
 clients/miniapp/ uni-app 微信小程序
 clients/app/   NSH 0.9.0 跨平台客户端（Android/iOS/Web/桌面）
+deploy/openwrt/ OpenWrt 静态交叉编译脚本、procd 启动脚本与配置模板
 devices/kindle/ BusyBox shell + curl + FBInk
 tests/         API / 渲染 / 设备协议回归
 docs/          API、架构、硬件接入与里程碑
@@ -123,4 +127,4 @@ docs/          API、架构、硬件接入与里程碑
 
 小程序上游构建工具链仍有已知 npm 安全告警，正式发布前需处理；详见 [安全与依赖记录](docs/security.md)。GitHub Actions 配置已包含后端检查和小程序编译，但远程 CI 尚未运行。
 
-进一步阅读：[架构与边界](docs/architecture.md) · [客户端](docs/clients.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。
+进一步阅读：[架构与边界](docs/architecture.md) · [OpenWrt 部署](docs/openwrt.md) · [客户端](docs/clients.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。

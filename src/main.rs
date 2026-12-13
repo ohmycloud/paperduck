@@ -14,10 +14,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timezone = std::env::var("PAPERDUCK_TIMEZONE")
         .unwrap_or_else(|_| "Asia/Shanghai".into())
         .parse()?;
-    std::fs::create_dir_all("data")?;
+    let database_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "sqlite://data/paperduck.sqlite?mode=rwc".into());
+    if let Some(raw_path) = database_url.strip_prefix("sqlite://") {
+        let file_path = raw_path.split('?').next().unwrap_or("");
+        if !file_path.is_empty()
+            && file_path != ":memory:"
+            && let Some(parent) = std::path::Path::new(file_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     let state = AppState::new(
-        &std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "sqlite://data/paperduck.sqlite?mode=rwc".into()),
+        &database_url,
         &token,
         timezone,
         std::env::var("PAPERDUCK_FONT").ok().as_deref(),
