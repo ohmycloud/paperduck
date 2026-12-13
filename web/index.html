@@ -7,7 +7,7 @@
 <section id="login" class="login card"><span class="eyebrow">A LITTLE MORE ORDER, A LITTLE MORE HOME.</span><h1>把家的小事，<br>放在看得见的地方。</h1><p>食材的新鲜、待办的进度。手机上记下，墨水屏上看见。</p><form id="login-form"><label>家庭管理令牌<input id="token" type="password" required minlength="32" autocomplete="off" placeholder="输入 NAS 服务的管理令牌"></label><button type="submit">连接我的家 →</button></form><p class="hint">首版仅用于可信局域网；公网访问请配置 HTTPS。令牌仅保存在当前页面内存中。</p></section>
 <div id="workspace" hidden>
 <section class="intro"><div><span class="eyebrow">YOUR HOME, AT A GLANCE</span><h1 id="home-title">家的日常</h1><p id="today"></p></div><button class="secondary" id="reload">↻ 刷新数据</button></section>
-<section class="stats"><article><span>冰箱食材</span><strong id="stat-stock">0</strong><small>每一份，都好好利用</small></article><article><span>需要留意</span><strong id="stat-expiry">0</strong><small>临期和已过期食材</small></article><article><span>家庭待办</span><strong id="stat-chores">0</strong><small>一起分担生活的小事</small></article></section>
+<section class="stats"><article><span>冰箱食材</span><strong id="stat-stock">0</strong><small>每一份，都好好利用</small></article><article><span>需要留意</span><strong id="stat-expiry">0</strong><small>临期和已过期食材</small></article><article><span>家庭待办</span><strong id="stat-chores">0</strong><small>事事有着落</small></article></section>
 <nav aria-label="管理模块"><button class="tab active" data-tab="ingredients">食材管理</button><button class="tab" data-tab="chores">家庭待办</button><button class="tab" data-tab="devices">墨水屏设备</button><button class="tab" data-tab="settings">显示设置</button></nav>
 <section id="panel-ingredients" class="panel"><div class="section-heading"><div><h2>冰箱里有什么？</h2><p>先吃临期，让新鲜不被遗忘。</p></div></div>
 <div class="columns"><div id="ingredients-list" class="list card"></div><aside class="card"><h3 id="ingredient-form-title">＋ 记下一份食材</h3><form id="ingredient-form">
@@ -21,5 +21,5 @@
 <section id="panel-settings" class="panel" hidden><div class="section-heading"><div><h2>让看板，按你的节奏。</h2><p>设备默认跟随家庭设置，也可以独立配置。</p></div></div><div class="card settings"><form id="config-form"><label>配置对象<select id="config-target"><option value="">家庭默认</option></select></label><label>看板标题<input name="title" required maxlength="32"></label><div class="form-row"><label>刷新间隔（秒）<input name="refresh_seconds" type="number" min="60" max="86400" required></label><label>临期提醒（天）<input name="expiring_days" type="number" min="0" max="14" required></label></div><button type="submit">保存显示设置</button><button id="reset-config" type="button" class="secondary" hidden>恢复跟随家庭默认</button></form><p class="hint">建议每 15 分钟拉取一次；304 也会返回下次刷新间隔。日期按服务器配置的家庭时区计算。</p></div></section>
 </div>
 <div id="notice" role="status" aria-live="polite" hidden></div>
-</main><footer>纸上有生活，家里有温度。<span>PAPERDUCK · LOCAL-FIRST / M0–M1</span></footer>
+</main><footer>纸上有生活，家里有温度。<span>PAPERDUCK</span></footer>
 </body></html>

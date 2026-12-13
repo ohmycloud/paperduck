@@ -76,7 +76,7 @@ function handleForm(selector, handler) {
   });
 }
 handleForm('#login-form',async()=>{
-  token=$('#token').value.trim();await load();$('#token').value='';$('#login').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;$('#connection').textContent='● 已连接我的家';resetForm('ingredient');resetForm('chore');
+  token=$('#token').value.trim();await load();$('#token').value='';$('#login').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;$('#connection').textContent='已连接我的家';$('#connection').classList.add('connected');resetForm('ingredient');resetForm('chore');
 });
 $('#logout').addEventListener('click',()=>location.reload());
 $('#reload').addEventListener('click',()=>load().then(()=>notice('已更新')).catch(e=>notice(e.message,true)));

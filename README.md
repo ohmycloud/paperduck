@@ -1,6 +1,25 @@
 # Paperduck · 家的日常
 
-一个把墨水屏当作「哑终端」的家庭看板：手机修改食材和待办，Rust 服务端生成 PNG，Kindle 定时拉取。先在 NAS／树莓派的可信局域网使用，再迁移云服务器。
+一个把墨水屏当作「哑终端」的家庭看板：手机修改食材和待办，Rust 服务端生成 PNG，Kindle 定时拉取。先在 OpenWrt／NAS／树莓派的可信局域网使用，再迁移云服务器。
+
+## 产品预览
+
+![Paperduck 桌面端 Web 管理台](docs/images/web-desktop.png)
+
+<table>
+  <tr>
+    <td align="center" width="54%">
+      <img src="docs/images/kindle-frame.png" alt="Kindle PW3 16 阶灰阶墨水屏画帧" width="380" />
+      <br />
+      <sub><b>Kindle PW3 墨水屏画帧</b>（1072×1448 · 服务端渲染 16 阶灰阶）</sub>
+    </td>
+    <td align="center" width="46%">
+      <img src="docs/images/web-mobile.png" alt="手机端 Web 管理页" width="290" />
+      <br />
+      <sub><b>手机端管理页</b>（响应式局域网 Web）</sub>
+    </td>
+  </tr>
+</table>
 
 ## 当前范围
 
