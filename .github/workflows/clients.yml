@@ -54,6 +54,9 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         if: matrix.target == 'android'
+        with:
+          # Install packages below; the action's default includes the removed `tools` package.
+          packages: ''
       - name: Install Android build tools
         if: matrix.target == 'android'
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
