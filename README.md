@@ -140,10 +140,11 @@ clients/miniapp/ uni-app 微信小程序
 clients/app/   NSH 0.9.0 跨平台客户端（Android/iOS/Web/桌面）
 deploy/openwrt/ OpenWrt 静态交叉编译脚本、procd 启动脚本与配置模板
 devices/kindle/ BusyBox shell + curl + FBInk
+scripts/       一键图标渲染、全端客户端打包安装、OpenWrt 部署与 Kindle 运维脚本
 tests/         API / 渲染 / 设备协议回归
 docs/          API、架构、硬件接入与里程碑
 ```
 
 小程序上游构建工具链仍有已知 npm 安全告警，正式发布前需处理；详见 [安全与依赖记录](docs/security.md)。GitHub Actions 配置已包含后端检查和小程序编译，但远程 CI 尚未运行。
 
-进一步阅读：[架构与边界](docs/architecture.md) · [OpenWrt 部署](docs/openwrt.md) · [客户端](docs/clients.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。
+进一步阅读：[自动化脚本](scripts/README.md) · [架构与边界](docs/architecture.md) · [OpenWrt 部署](docs/openwrt.md) · [客户端](docs/clients.md) · [API](docs/api.md) · [Kindle](docs/kindle.md) · [Milestone](docs/milestones.md)。
