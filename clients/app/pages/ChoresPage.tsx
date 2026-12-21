@@ -1,8 +1,8 @@
 import { Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import { type Chore, type ChoreInput, daysBetween } from "../api";
-import { currentSnapshot, isBusy, removeChore, saveChore, toggleChore } from "../store";
-import { AppButton, Badge, Card, DateField, EmptyState, TextField } from "../ui";
+import { clearChores, currentSnapshot, isBusy, removeChore, saveChore, toggleChore } from "../store";
+import { AppButton, Badge, Card, ConfirmDialog, DateField, EmptyState, TextField } from "../ui";
 
 interface Draft {
   id: string | null;
@@ -94,18 +94,27 @@ function ChoreEditor(props: { initial: Draft; onSave: (draft: Draft) => void; on
 
 export function ChoresPage() {
   const draft = signal<Draft | null>(null);
+  const confirmClear = signal(false);
   const chores = () => currentSnapshot()?.chores ?? [];
   const today = () => currentSnapshot()?.date ?? "";
   const save = async (current: Draft) => {
     if (await saveChore(current.id, inputOf(current))) draft.set(null);
   };
+  const doClear = async () => {
+    if (await clearChores()) confirmClear.set(false);
+  };
   return (
     <View class="gap-3">
-      <View class="flex-row items-center justify-between">
-        <Text class="text-sm text-muted-foreground">按截止日期排序</Text>
-        <AppButton label="＋ 添加待办" size="sm" onPress={() => draft.set(blankDraft(today()))} disabled={isBusy()} testID="add-chore" />
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <Text class="text-sm text-muted-foreground">日日是好日 · 事事有着落</Text>
+        <View class="flex-row gap-2">
+          <If when={chores().length > 0}>
+            <AppButton label="一键清空" size="sm" variant="destructive" onPress={() => confirmClear.set(true)} disabled={isBusy()} testID="clear-chores" />
+          </If>
+          <AppButton label="＋ 添加待办" size="sm" onPress={() => draft.set(blankDraft(today()))} disabled={isBusy()} testID="add-chore" />
+        </View>
       </View>
-      <If when={chores().length > 0} else={<EmptyState text="没有待办，享受家的时光。" />}>
+      <If when={chores().length > 0} else={<EmptyState text="今天，从容一点。添加家务，与她一起分担。" />}>
         <Each of={chores()} key={(chore) => chore.id}>
           {(chore) => <ChoreRow chore={chore()} onEdit={() => draft.set({ ...chore() })} />}
         </Each>
@@ -126,6 +135,15 @@ export function ChoresPage() {
           </If>
         </Scroll>
       </Dialog>
+      <ConfirmDialog
+        open={confirmClear()}
+        title="一键清空家庭待办"
+        message={`确定清空全部 ${chores().length} 条家庭待办吗？此操作无法撤销。`}
+        onConfirm={doClear}
+        onCancel={() => confirmClear.set(false)}
+        disabled={isBusy()}
+        confirmTestID="confirm-clear-chores"
+      />
     </View>
   );
 }

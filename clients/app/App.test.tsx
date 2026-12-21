@@ -22,16 +22,33 @@ interface Chore {
   completed: boolean;
   version: number;
 }
+interface Meal {
+  id: string;
+  meal_date: string;
+  slot: "breakfast" | "lunch" | "dinner" | "snack";
+  dishes: string;
+  note: string;
+  version: number;
+}
 type Request = { method: string; url: string; headers: Record<string, string>; body?: string | null };
 
 /** A stateful stand-in for the Rust server: the endpoints the client uses, with its auth and version checks. */
 function fakeServer() {
   let nextId = 1;
+  let refreshCount = 0;
+  let config = {
+    title: "家的日常",
+    refresh_seconds: 900,
+    expiring_days: 3,
+    modules: ["ingredients", "chores", "meals"],
+  };
   const ingredients: Ingredient[] = [
     { id: "egg", name: "鸡蛋", category: "protein", quantity: 6, unit: "个", purchased_on: "2026-12-01", expires_on: "2026-12-20", location: "冷藏", version: 1 },
     { id: "milk", name: "牛奶", category: "dairy", quantity: 1, unit: "盒", purchased_on: "2026-12-01", expires_on: "2026-12-07", location: "冷藏", version: 1 },
   ];
   const chores: Chore[] = [{ id: "fridge", title: "清理冰箱", assignee: "大家", due_on: "2026-12-09", completed: false, version: 1 }];
+  const meals: Meal[] = [{ id: "lunch1", meal_date: "2026-12-08", slot: "lunch", dishes: "蒜蓉西兰花 · 猪排", note: "少盐", version: 1 }];
+  const devices = [{ id: "kindle-1", name: "客厅 Kindle PW3", width: 1072, height: 1448, config_override: null as string | null, last_seen: null, created_at: "2026-12-08T00:00:00Z" }];
   const authorized = (r: Request) => (r.headers["authorization"] ?? r.headers["Authorization"]) === `Bearer ${TOKEN}`;
   const unauthorized = { status: 401, body: { error: { code: "unauthorized", message: "令牌无效" } } };
   const conflict = { status: 409, body: { error: { code: "version_conflict", message: "记录已被修改，请刷新后重试" } } };
@@ -43,17 +60,34 @@ function fakeServer() {
         ? {
             body: {
               date: "2026-12-08",
-              config: { title: "家的日常", refresh_seconds: 900, expiring_days: 3 },
+              config: { ...config, modules: [...config.modules] },
               ingredients: [...ingredients].sort((a, b) => a.expires_on.localeCompare(b.expires_on)),
               chores: [...chores],
+              meals: [...meals],
             },
           }
         : unauthorized,
+    [`GET ${BASE}/api/devices`]: (r: Request) => (authorized(r) ? { body: [...devices] } : unauthorized),
+    [`POST ${BASE}/api/devices/refresh`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      refreshCount += 1;
+      return { body: { devices: devices.length, waiting: 1 } };
+    },
+    [`PUT ${BASE}/api/config`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      config = JSON.parse(r.body!);
+      return { body: config };
+    },
     [`POST ${BASE}/api/ingredients`]: (r: Request) => {
       if (!authorized(r)) return unauthorized;
       const id = `new-${nextId++}`;
       ingredients.push({ ...JSON.parse(r.body!), id, version: 1 });
       return { status: 201, body: { id, version: 1 } };
+    },
+    [`DELETE ${BASE}/api/ingredients`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      const deleted = ingredients.splice(0, ingredients.length).length;
+      return { body: { deleted } };
     },
     [`PUT ${BASE}/api/ingredients/*`]: (r: Request) => {
       const item = ingredients.find((i) => i.id === idOf(r.url));
@@ -75,6 +109,11 @@ function fakeServer() {
       chores.push({ ...JSON.parse(r.body!), id, version: 1 });
       return { status: 201, body: { id, version: 1 } };
     },
+    [`DELETE ${BASE}/api/chores`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      const deleted = chores.splice(0, chores.length).length;
+      return { body: { deleted } };
+    },
     [`PUT ${BASE}/api/chores/*`]: (r: Request) => {
       const chore = chores.find((c) => c.id === idOf(r.url));
       const body = JSON.parse(r.body!);
@@ -90,8 +129,34 @@ function fakeServer() {
       chores.splice(at, 1);
       return { status: 204 };
     },
+    [`POST ${BASE}/api/meals`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      const id = `meal-${nextId++}`;
+      meals.push({ ...JSON.parse(r.body!), id, version: 1 });
+      return { status: 201, body: { id, version: 1 } };
+    },
+    [`DELETE ${BASE}/api/meals`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      const deleted = meals.splice(0, meals.length).length;
+      return { body: { deleted } };
+    },
+    [`PUT ${BASE}/api/meals/*`]: (r: Request) => {
+      const meal = meals.find((m) => m.id === idOf(r.url));
+      const body = JSON.parse(r.body!);
+      if (!meal) return { status: 404 };
+      if (meal.version !== body.version) return conflict;
+      Object.assign(meal, body, { version: meal.version + 1 });
+      return { body: { version: meal.version } };
+    },
+    [`DELETE ${BASE}/api/meals/*`]: (r: Request) => {
+      const at = meals.findIndex((m) => m.id === idOf(r.url));
+      if (at < 0) return { status: 404 };
+      if (meals[at].version !== versionOf(r.url)) return conflict;
+      meals.splice(at, 1);
+      return { status: 204 };
+    },
   };
-  return { routes, ingredients, chores };
+  return { routes, ingredients, chores, meals, getConfig: () => config, getRefreshCount: () => refreshCount };
 }
 
 type Platform = "ios" | "android" | "macos" | "windows" | "linux" | "web";
@@ -293,4 +358,50 @@ test("disconnecting forgets the data and returns to the connect page", async () 
   await app.press("id:disconnect");
   await app.waitFor("id:connect");
   expect(app.shows("text:鸡蛋 · 6个")).toBe(false);
+});
+
+test("remembers token when opted in and auto-connects on reopen", async () => {
+  const server = fakeServer();
+  const app = await open("./App.tsx", {
+    network: server.routes,
+    storage: { "paperduck.baseUrl": BASE, "paperduck.token": TOKEN },
+  });
+  await app.waitFor("id:summary");
+  expect(app.texts()).toContain("家的日常");
+});
+
+test("adds and clears meals, updates Kindle module selection, and pushes manual refresh", async () => {
+  const { app, server } = await connected();
+
+  // Add a meal then bulk-clear meals.
+  await app.press("id:tab-meals");
+  await app.press("id:add-meal");
+  await app.type("id:meal-dishes", "番茄鸡蛋面");
+  await app.press("id:save-meal");
+  await app.waitFor("text:餐食已添加");
+  expect(server.meals.map((m) => m.dishes)).toContain("番茄鸡蛋面");
+
+  await app.press("id:clear-meals");
+  await app.press("id:confirm-clear-meals");
+  await app.waitFor("text:已清空 2 条餐食计划");
+  expect(server.meals.length).toBe(0);
+
+  // Switch Kindle render mode to meals-only in Settings.
+  await app.press("id:tab-settings");
+  await app.press("id:preset-meals");
+  await app.press("id:save-config");
+  await app.waitFor("text:显示设置已保存");
+  expect(server.getConfig().modules).toEqual(["meals"]);
+
+  // Push immediate screen refresh.
+  await app.press("id:push-refresh");
+  await app.waitFor("text:已推送立即刷新，Kindle 将在 1–2 秒内更新");
+  expect(server.getRefreshCount()).toBe(1);
+
+  // Bulk-clear ingredients with confirmation.
+  await app.press("id:tab-ingredients");
+  await app.press("id:clear-ingredients");
+  await app.press("id:confirm-clear-ingredients");
+  await app.waitFor("text:已清空 2 条食材");
+  expect(server.ingredients.length).toBe(0);
 });

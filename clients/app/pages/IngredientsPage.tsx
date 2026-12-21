@@ -8,8 +8,8 @@ import {
   type Ingredient,
   type IngredientInput,
 } from "../api";
-import { currentSnapshot, isBusy, removeIngredient, saveIngredient } from "../store";
-import { AppButton, Badge, Card, DateField, EmptyState, SelectField, TextField } from "../ui";
+import { clearIngredients, currentSnapshot, isBusy, removeIngredient, saveIngredient } from "../store";
+import { AppButton, Badge, Card, ConfirmDialog, DateField, EmptyState, SelectField, TextField } from "../ui";
 
 interface Draft {
   id: string | null;
@@ -128,16 +128,25 @@ function IngredientEditor(props: { initial: Draft; onSave: (draft: Draft) => voi
 
 export function IngredientsPage() {
   const draft = signal<Draft | null>(null);
+  const confirmClear = signal(false);
   const items = () => currentSnapshot()?.ingredients ?? [];
   const today = () => currentSnapshot()?.date ?? "";
   const save = async (current: Draft) => {
     if (await saveIngredient(current.id, inputOf(current))) draft.set(null);
   };
+  const doClear = async () => {
+    if (await clearIngredients()) confirmClear.set(false);
+  };
   return (
     <View class="gap-3">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <Text class="text-sm text-muted-foreground">按到期日排序 · 过期食材不参与推荐</Text>
-        <AppButton label="＋ 添加食材" size="sm" onPress={() => draft.set(blankDraft(today()))} disabled={isBusy()} testID="add-ingredient" />
+        <Text class="text-sm text-muted-foreground">先吃临期，让新鲜不被遗忘。</Text>
+        <View class="flex-row gap-2">
+          <If when={items().length > 0}>
+            <AppButton label="一键清空" size="sm" variant="destructive" onPress={() => confirmClear.set(true)} disabled={isBusy()} testID="clear-ingredients" />
+          </If>
+          <AppButton label="＋ 添加食材" size="sm" onPress={() => draft.set(blankDraft(today()))} disabled={isBusy()} testID="add-ingredient" />
+        </View>
       </View>
       <If when={items().length > 0} else={<EmptyState text="冰箱空空，添加一份新鲜食材吧。" />}>
         <Each of={items()} key={(item) => item.id}>
@@ -160,6 +169,15 @@ export function IngredientsPage() {
           </If>
         </Scroll>
       </Dialog>
+      <ConfirmDialog
+        open={confirmClear()}
+        title="一键清空食材"
+        message={`确定清空全部 ${items().length} 条食材吗？此操作无法撤销。`}
+        onConfirm={doClear}
+        onCancel={() => confirmClear.set(false)}
+        disabled={isBusy()}
+        confirmTestID="confirm-clear-ingredients"
+      />
     </View>
   );
 }

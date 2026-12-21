@@ -1,7 +1,7 @@
 // The app's styled controls, built on nsh/base. Pages use these instead of styling
 // base components themselves; colors come from theme.json only.
 import { type JSX, Text, View } from "nsh";
-import { Button as BaseButton, DatePicker, Input, Select } from "nsh/base";
+import { Button as BaseButton, DatePicker, Dialog, Input, Select } from "nsh/base";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
 
@@ -175,5 +175,73 @@ export function EmptyState(props: { text: string }) {
     <View class="items-center rounded-(--radius) border border-dashed border-border p-8">
       <Text class="text-center text-muted-foreground">{props.text}</Text>
     </View>
+  );
+}
+
+/** A cross-platform checkbox row built on BaseButton so it works and tests identically on all 6 OS targets. */
+export function CheckRow(props: {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  return (
+    <BaseButton
+      onPress={props.onToggle}
+      disabled={props.disabled}
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      class={`min-h-10 flex-row items-center gap-2 rounded-(--radius) border px-3 py-2 ${
+        props.checked ? "border-primary bg-primary/10" : "border-border bg-background"
+      } disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring`}
+    >
+      <Text class={`text-base font-semibold ${props.checked ? "text-primary" : "text-muted-foreground"}`}>
+        {props.checked ? "☑" : "☐"}
+      </Text>
+      <Text class="text-sm font-medium text-foreground">{props.label}</Text>
+    </BaseButton>
+  );
+}
+
+export function ConfirmDialog(props: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  disabled?: boolean;
+  confirmTestID?: string;
+}) {
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={({ open }) => {
+        if (!open) props.onCancel();
+      }}
+      accessibilityLabel={props.title}
+      presentation="pageSheet"
+      class="w-full max-w-md self-center rounded-(--radius) bg-popover p-5"
+      backdropClass="bg-foreground/30"
+    >
+      <View class="gap-4">
+        <View class="gap-1">
+          <Text class="text-lg font-semibold text-popover-foreground">{props.title}</Text>
+          <Text class="text-sm text-muted-foreground">{props.message}</Text>
+        </View>
+        <View class="flex-row gap-3">
+          <AppButton label="取消" variant="secondary" onPress={props.onCancel} grow />
+          <AppButton
+            label={props.confirmLabel ?? "确认清空"}
+            variant="destructive"
+            onPress={props.onConfirm}
+            disabled={props.disabled}
+            testID={props.confirmTestID}
+            grow
+          />
+        </View>
+      </View>
+    </Dialog>
   );
 }

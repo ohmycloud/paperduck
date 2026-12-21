@@ -18,10 +18,34 @@ export function categoryTitle(value: string): string {
   return CATEGORIES.find((c) => c.value === value)?.title ?? "其他";
 }
 
+export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack";
+
+export const MEAL_SLOTS: { value: MealSlot; title: string }[] = [
+  { value: "breakfast", title: "早餐" },
+  { value: "lunch", title: "午餐" },
+  { value: "dinner", title: "晚餐" },
+  { value: "snack", title: "加餐" },
+];
+
+export function mealSlotTitle(value: string): string {
+  return MEAL_SLOTS.find((s) => s.value === value)?.title ?? "加餐";
+}
+
+export type DisplayModule = "ingredients" | "chores" | "meals";
+
+export const DISPLAY_MODULES: { value: DisplayModule; title: string }[] = [
+  { value: "ingredients", title: "冰箱食材" },
+  { value: "chores", title: "家庭待办" },
+  { value: "meals", title: "朴素一餐" },
+];
+
+export const DEFAULT_MODULES: DisplayModule[] = ["ingredients", "chores", "meals"];
+
 export interface DisplayConfig {
   title: string;
   refresh_seconds: number;
   expiring_days: number;
+  modules?: DisplayModule[];
 }
 
 export interface Ingredient {
@@ -45,16 +69,37 @@ export interface Chore {
   version: number;
 }
 
+export interface Meal {
+  id: string;
+  meal_date: string;
+  slot: MealSlot;
+  dishes: string;
+  note: string;
+  version: number;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  config_override: string | null;
+  last_seen: string | null;
+  created_at: string;
+}
+
 export interface Snapshot {
   date: string;
   config: DisplayConfig;
   ingredients: Ingredient[];
   chores: Chore[];
+  meals?: Meal[];
 }
 
 /** What an editor submits: a record without its id; `version` is required to update. */
 export type IngredientInput = Omit<Ingredient, "id" | "version"> & { version?: number };
 export type ChoreInput = Omit<Chore, "id" | "version"> & { version?: number };
+export type MealInput = Omit<Meal, "id" | "version"> & { version?: number };
 
 /** A failed request. `code` is the server's error code or one of the client's own. */
 export class ApiError extends Error {
@@ -74,6 +119,13 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 function checkText(value: string, field: string, max: number): string | null {
   const trimmed = value.trim();
   if (!trimmed) return `${field}不能为空`;
+  if ([...trimmed].length > max) return `${field}最多 ${max} 个字`;
+  if (CONTROL.test(trimmed)) return `${field}包含不可见控制字符`;
+  return null;
+}
+
+function checkOptionalText(value: string, field: string, max: number): string | null {
+  const trimmed = value.trim();
   if ([...trimmed].length > max) return `${field}最多 ${max} 个字`;
   if (CONTROL.test(trimmed)) return `${field}包含不可见控制字符`;
   return null;
@@ -109,6 +161,34 @@ export function validateChore(input: ChoreInput): string | null {
     checkText(input.title, "待办事项", 60) ??
     checkText(input.assignee, "负责人", 20) ??
     (isDate(input.due_on) ? null : "截止日期格式应为 YYYY-MM-DD")
+  );
+}
+
+export function validateMeal(input: MealInput): string | null {
+  return (
+    (isDate(input.meal_date) ? null : "餐食日期格式应为 YYYY-MM-DD") ??
+    (MEAL_SLOTS.some((s) => s.value === input.slot) ? null : "请选择餐次") ??
+    checkText(input.dishes, "菜品内容", 80) ??
+    checkOptionalText(input.note, "备注", 60)
+  );
+}
+
+export function validateDisplayConfig(config: DisplayConfig): string | null {
+  const mods = config.modules ?? DEFAULT_MODULES;
+  const validMods =
+    mods.length >= 1 &&
+    mods.length <= DEFAULT_MODULES.length &&
+    new Set(mods).size === mods.length &&
+    mods.every((m) => DISPLAY_MODULES.some((d) => d.value === m));
+  return (
+    checkText(config.title, "看板标题", 32) ??
+    (Number.isInteger(config.refresh_seconds) && config.refresh_seconds >= 60 && config.refresh_seconds <= 86400
+      ? null
+      : "刷新间隔须为 60–86400 秒") ??
+    (Number.isInteger(config.expiring_days) && config.expiring_days >= 0 && config.expiring_days <= 14
+      ? null
+      : "临期提醒天数须为 0–14 天") ??
+    (validMods ? null : "至少选择一个 Kindle 渲染模块")
   );
 }
 
@@ -199,6 +279,10 @@ export class PaperduckApi {
     return this.request<Snapshot>("/dashboard", { signal });
   }
 
+  devices(signal?: AbortSignal): Promise<Device[]> {
+    return this.request<Device[]>("/devices", { signal });
+  }
+
   saveIngredient(id: string | null, input: IngredientInput): Promise<{ id?: string; version: number }> {
     return this.request(id ? `/ingredients/${encodeURIComponent(id)}` : "/ingredients", {
       method: id ? "PUT" : "POST",
@@ -210,6 +294,10 @@ export class PaperduckApi {
     return this.request(`/ingredients/${encodeURIComponent(item.id)}?version=${item.version}`, { method: "DELETE" });
   }
 
+  clearIngredients(): Promise<{ deleted: number }> {
+    return this.request("/ingredients", { method: "DELETE" });
+  }
+
   saveChore(id: string | null, input: ChoreInput): Promise<{ id?: string; version: number }> {
     return this.request(id ? `/chores/${encodeURIComponent(id)}` : "/chores", {
       method: id ? "PUT" : "POST",
@@ -219,5 +307,43 @@ export class PaperduckApi {
 
   deleteChore(item: Pick<Chore, "id" | "version">): Promise<void> {
     return this.request(`/chores/${encodeURIComponent(item.id)}?version=${item.version}`, { method: "DELETE" });
+  }
+
+  clearChores(): Promise<{ deleted: number }> {
+    return this.request("/chores", { method: "DELETE" });
+  }
+
+  saveMeal(id: string | null, input: MealInput): Promise<{ id?: string; version: number }> {
+    return this.request(id ? `/meals/${encodeURIComponent(id)}` : "/meals", {
+      method: id ? "PUT" : "POST",
+      body: input,
+    });
+  }
+
+  deleteMeal(item: Pick<Meal, "id" | "version">): Promise<void> {
+    return this.request(`/meals/${encodeURIComponent(item.id)}?version=${item.version}`, { method: "DELETE" });
+  }
+
+  clearMeals(): Promise<{ deleted: number }> {
+    return this.request("/meals", { method: "DELETE" });
+  }
+
+  saveConfig(deviceId: string | null, config: DisplayConfig): Promise<DisplayConfig> {
+    return this.request(deviceId ? `/devices/${encodeURIComponent(deviceId)}/config` : "/config", {
+      method: "PUT",
+      body: config,
+    });
+  }
+
+  resetDeviceConfig(deviceId: string): Promise<void> {
+    return this.request(`/devices/${encodeURIComponent(deviceId)}/config`, { method: "DELETE" });
+  }
+
+  refreshAllDevices(): Promise<{ devices: number; waiting: number }> {
+    return this.request("/devices/refresh", { method: "POST" });
+  }
+
+  refreshDevice(deviceId: string): Promise<{ id: string; nonce: number; waiting: number }> {
+    return this.request(`/devices/${encodeURIComponent(deviceId)}/refresh`, { method: "POST" });
   }
 }

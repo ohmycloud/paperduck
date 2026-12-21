@@ -1,5 +1,14 @@
 import { expect, test } from "nsh/test";
-import { daysBetween, freshness, isDate, normalizeBaseUrl, validateChore, validateIngredient } from "./api";
+import {
+  daysBetween,
+  freshness,
+  isDate,
+  normalizeBaseUrl,
+  validateChore,
+  validateDisplayConfig,
+  validateIngredient,
+  validateMeal,
+} from "./api";
 
 const valid = {
   name: "鸡蛋",
@@ -53,4 +62,11 @@ test("freshness matches the dashboard's expiry rule", () => {
   expect(freshness({ expires_on: "2026-12-08" }, "2026-12-08", 3)).toBe("today");
   expect(freshness({ expires_on: "2026-12-11" }, "2026-12-08", 3)).toBe("expiring");
   expect(freshness({ expires_on: "2026-12-12" }, "2026-12-08", 3)).toBe("fresh");
+});
+
+test("meal and display config validation mirror the server", () => {
+  expect(validateMeal({ meal_date: "2026-12-21", slot: "lunch", dishes: "蒜蓉西兰花", note: "少盐" })).toBe(null);
+  expect(validateMeal({ meal_date: "2026-12-21", slot: "lunch", dishes: " ", note: "" })).toContain("菜品内容");
+  expect(validateDisplayConfig({ title: "家的日常", refresh_seconds: 900, expiring_days: 3, modules: ["meals"] })).toBe(null);
+  expect(validateDisplayConfig({ title: "家的日常", refresh_seconds: 900, expiring_days: 3, modules: [] })).toContain("至少选择");
 });

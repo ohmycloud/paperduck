@@ -1,52 +1,52 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Paperduck">
   <defs>
-    <!-- Warm sunlit cream-apricot backdrop -->
+    <!-- Warm sunlit buttercream-to-golden-yellow backdrop -->
     <linearGradient id="bg" x1="120" y1="60" x2="904" y2="964" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFF9EE"/>
-      <stop offset="55%" stop-color="#FCECD4"/>
-      <stop offset="100%" stop-color="#F5D7B2"/>
+      <stop offset="0%" stop-color="#FFFDF0"/>
+      <stop offset="52%" stop-color="#FCEBB6"/>
+      <stop offset="100%" stop-color="#F4CF6F"/>
     </linearGradient>
-    <radialGradient id="glow" cx="512" cy="430" r="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFDF8" stop-opacity="0.88"/>
-      <stop offset="65%" stop-color="#FFF5E4" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#F5D7B2" stop-opacity="0"/>
+    <radialGradient id="glow" cx="512" cy="420" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.92"/>
+      <stop offset="62%" stop-color="#FFF7D6" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#F4CF6F" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Warm amber-coral steam plumes -->
+    <!-- Warm honey-gold to sunlit amber steam plumes -->
     <linearGradient id="steam" x1="512" y1="168" x2="512" y2="442" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F7B267"/>
-      <stop offset="55%" stop-color="#F0874B"/>
-      <stop offset="100%" stop-color="#DF623A"/>
+      <stop offset="0%" stop-color="#F5B83D"/>
+      <stop offset="52%" stop-color="#E98B25"/>
+      <stop offset="100%" stop-color="#D6671E"/>
     </linearGradient>
 
-    <!-- Warm terracotta ceramic bowl -->
+    <!-- Warm golden-caramel terracotta ceramic bowl -->
     <linearGradient id="bowl" x1="340" y1="504" x2="680" y2="780" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E0673E"/>
-      <stop offset="55%" stop-color="#C94E2C"/>
-      <stop offset="100%" stop-color="#A63A1F"/>
+      <stop offset="0%" stop-color="#E38226"/>
+      <stop offset="55%" stop-color="#C95E1B"/>
+      <stop offset="100%" stop-color="#A54314"/>
     </linearGradient>
     <linearGradient id="bowl-rim" x1="220" y1="504" x2="804" y2="504" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F39A72" stop-opacity="0.55"/>
-      <stop offset="50%" stop-color="#F9BC97" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="#F39A72" stop-opacity="0.35"/>
+      <stop offset="0%" stop-color="#FFD47D" stop-opacity="0.6"/>
+      <stop offset="50%" stop-color="#FFE6A8" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#FFD47D" stop-opacity="0.4"/>
     </linearGradient>
 
-    <!-- Warm roasted chestnut foot -->
+    <!-- Warm roasted chestnut-amber foot -->
     <linearGradient id="foot" x1="512" y1="792" x2="512" y2="862" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#9A361E"/>
-      <stop offset="100%" stop-color="#762614"/>
+      <stop offset="0%" stop-color="#963D13"/>
+      <stop offset="100%" stop-color="#6F2A0B"/>
     </linearGradient>
 
-    <!-- Soft grounded ambient shadow -->
-    <radialGradient id="shadow" cx="512" cy="882" r="210" fx="512" fy="882" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8A3B1E" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#8A3B1E" stop-opacity="0"/>
+    <!-- Soft warm ambient shadow -->
+    <radialGradient id="shadow" cx="512" cy="884" r="210" fx="512" fy="884" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8A4B12" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#8A4B12" stop-opacity="0"/>
     </radialGradient>
   </defs>
 
-  <!-- Full-bleed warm background (masked cleanly by iOS/macOS/Android/Linux OS icon shapes) -->
+  <!-- Full-bleed warm yellow background -->
   <rect width="1024" height="1024" fill="url(#bg)"/>
-  <circle cx="512" cy="430" r="420" fill="url(#glow)"/>
+  <circle cx="512" cy="420" r="430" fill="url(#glow)"/>
 
   <!-- Subtle warm ground shadow -->
   <ellipse cx="512" cy="884" rx="196" ry="26" fill="url(#shadow)"/>
@@ -60,7 +60,7 @@
 
   <!-- Semicircular warm ceramic bowl -->
   <path d="M 222 508 H 802 A 290 274 0 0 1 222 508 Z" fill="url(#bowl)"/>
-  <!-- Delicate warm rim highlight -->
+  <!-- Delicate sunlit golden rim highlight -->
   <rect x="226" y="508" width="572" height="10" rx="5" fill="url(#bowl-rim)"/>
 
   <!-- Detached rounded pill base beneath the bowl -->

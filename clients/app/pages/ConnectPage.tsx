@@ -1,19 +1,23 @@
 import { effect, signal, Text, untracked, View } from "nsh";
-import { AppButton, Card, TextField } from "../ui";
-import { connect, isBusy, rememberedBaseUrl } from "../store";
+import { AppButton, Card, CheckRow, TextField } from "../ui";
+import { connect, isBusy, rememberedBaseUrl, rememberedToken } from "../store";
 import { browserServer } from "../environment";
 
-/** Server address and household admin token. The token stays in memory only. */
+/** Server address and household admin token with optional local persistence. */
 export function ConnectPage() {
   const baseUrl = signal("");
   const token = signal("");
+  const remember = signal(false);
   // The remembered address arrives asynchronously from Storage; take it once, unless the user typed already.
   effect(() => {
     const saved = rememberedBaseUrl();
     if (saved && !untracked(baseUrl)) baseUrl.set(saved);
   });
+  effect(() => {
+    if (rememberedToken()) remember.set(true);
+  });
   const submit = () => {
-    connect(baseUrl(), token()).then((ok) => {
+    connect(baseUrl(), token(), remember()).then((ok) => {
       if (ok) token.set("");
     });
   };
@@ -28,24 +32,31 @@ export function ConnectPage() {
           label="服务地址"
           value={baseUrl()}
           onChange={(value) => baseUrl.set(value)}
-          placeholder="http://192.168.1.10:3000"
+          placeholder="http://192.168.1.1:3000"
           keyboardType="url"
           testID="base-url"
         />
         <If when={browserServer() !== null}>
-          <Text class="text-sm text-muted-foreground">Web 版使用当前网站的服务地址，无需另填 NAS 地址。</Text>
+          <Text class="text-sm text-muted-foreground">Web 版使用当前网站的服务地址，无需另填地址。</Text>
         </If>
         <TextField
           label="家庭管理令牌"
           value={token()}
           onChange={(value) => token.set(value)}
-          placeholder="PAPERDUCK_ADMIN_TOKEN"
+          placeholder="输入令牌"
           masked
           testID="admin-token"
         />
+        <CheckRow
+          label="记住令牌（保存在本机）"
+          checked={remember()}
+          onToggle={() => remember.update((v) => !v)}
+          disabled={isBusy()}
+          testID="remember-token"
+        />
         <AppButton label={isBusy() ? "连接中…" : "连接我的家"} onPress={submit} disabled={isBusy()} testID="connect" />
         <Text class="text-sm text-muted-foreground">
-          局域网 MVP，非账号登录。令牌只保存在本次运行的内存中，退出或关闭应用即清除；只记住服务地址。
+          首版仅用于可信局域网；未勾选“记住令牌”时，令牌只保存在本次运行内存中，点击退出会立即清除。
         </Text>
       </Card>
     </View>
