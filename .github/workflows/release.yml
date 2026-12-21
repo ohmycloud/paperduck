@@ -1,0 +1,182 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0); defaults to current ref name"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  openwrt:
+    name: openwrt-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-unknown-linux-musl
+          - x86_64-unknown-linux-musl
+          - armv7-unknown-linux-musleabihf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: openwrt-${{ matrix.target }}
+      - uses: mlugg/setup-zig@v2
+      - uses: taiki-e/install-action@cargo-zigbuild
+      - name: Build OpenWrt static bundle
+        run: |
+          ./deploy/openwrt/build.sh "${{ matrix.target }}"
+          mkdir -p release-out
+          tar -C dist -czf "release-out/paperduck-openwrt-${{ matrix.target }}.tar.gz" "openwrt-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-openwrt-${{ matrix.target }}
+          path: release-out/paperduck-openwrt-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  clients:
+    name: client-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: web, os: ubuntu-24.04, out_name: "paperduck-web.tar.gz" }
+          - { target: android, os: ubuntu-24.04, out_name: "paperduck-android.apk" }
+          - { target: ios-simulator, os: macos-15, out_name: "paperduck-ios-simulator.zip" }
+          - { target: ios, os: macos-15, out_name: "paperduck-ios-unsigned.zip" }
+          - { target: macos, os: macos-15, out_name: "paperduck-macos-arm64.zip" }
+          - { target: windows, os: windows-2025, out_name: "paperduck-windows-x64.zip" }
+          - { target: linux, os: ubuntu-24.04, out_name: "paperduck-linux-x64.tar.gz" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSH 0.9.0 (Unix)
+        if: runner.os != 'Windows'
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          curl -fsSL https://nsh.dev/install.sh -o /tmp/install-nsh.sh
+          sh /tmp/install-nsh.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install NSH 0.9.0 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          Invoke-WebRequest https://nsh.dev/install.ps1 -OutFile "$env:RUNNER_TEMP/install-nsh.ps1"
+          & "$env:RUNNER_TEMP/install-nsh.ps1"
+          "$env:LOCALAPPDATA/nsh/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install Linux libraries
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libssl-dev pkg-config
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        if: matrix.target == 'android'
+        with:
+          packages: ""
+      - name: Install Android build tools
+        if: matrix.target == 'android'
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Check and test shared client code
+        if: matrix.target == 'web'
+        run: |
+          nsh --version
+          nsh check clients/app
+          nsh test clients/app
+      - name: Package client
+        run: nsh package clients/app --target ${{ matrix.target }} --out clients/app/dist/${{ matrix.target }}
+      - name: Prepare release asset (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p release-out
+          case "${{ matrix.target }}" in
+            macos|ios|ios-simulator)
+              ditto -c -k --keepParent "clients/app/dist/${{ matrix.target }}/Paperduck.app" "release-out/${{ matrix.out_name }}"
+              ;;
+            android)
+              cp "clients/app/dist/android/Paperduck.apk" "release-out/${{ matrix.out_name }}"
+              ;;
+            linux)
+              cp clients/app/dist/linux/*.tar.gz "release-out/${{ matrix.out_name }}"
+              ;;
+            web)
+              tar -C clients/app/dist/web -czf "release-out/${{ matrix.out_name }}" Paperduck
+              ;;
+          esac
+      - name: Prepare release asset (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          $zip = Get-ChildItem "clients/app/dist/windows/*.zip" | Select-Object -First 1
+          Copy-Item $zip.FullName "release-out/${{ matrix.out_name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-client-${{ matrix.target }}
+          path: release-out/${{ matrix.out_name }}
+          if-no-files-found: error
+
+  publish:
+    name: publish-release
+    needs: [openwrt, clients]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-artifacts
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cat > /tmp/release-notes.md <<'EOF'
+          ## Paperduck · 家的日常
+
+          ### 亮点
+          - **冰箱食材 / 家庭待办 / 朴素一餐**：手机与桌面端增删改查、临期过期提醒、一键清空与乐观锁保护
+          - **Kindle PW3 墨水屏看板**：服务端 16 阶灰阶渲染，支持同时渲染或分开渲染模块，支持长轮询 1–2 秒即时手动刷新
+          - **OpenWrt / ImmortalWrt 轻量部署**：单二进制静态 musl 包（`aarch64` / `x86_64` / `armv7`），支持内置闪存、外接 U 盘与跨固件升级恢复
+          - **全端客户端（NSH 0.9.0）**：全新暖黄色饭碗图标，覆盖 macOS、Windows、Linux、Android、iOS、Web
+
+          ### 产物说明
+          - `paperduck-openwrt-*.tar.gz`：OpenWrt 静态二进制 + `procd` 启动脚本 + 配置模板
+          - `paperduck-macos-arm64.zip` / `paperduck-windows-x64.zip` / `paperduck-linux-x64.tar.gz`：桌面端客户端
+          - `paperduck-android.apk`：Android 安装包（`arm64-v8a` + `armeabi-v7a`，调试签名）
+          - `paperduck-ios-unsigned.zip` / `paperduck-ios-simulator.zip`：iOS 真机未签名 `.app` 与模拟器 `.app`
+          - `paperduck-web.tar.gz`：同源 `/app/` 静态站点包
+          - `SHA256SUMS.txt`：全部产物的 SHA-256 校验值
+          EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-artifacts/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-artifacts/* \
+              --title "Paperduck $RELEASE_TAG" \
+              --notes-file /tmp/release-notes.md \
+              --generate-notes
+          fi
