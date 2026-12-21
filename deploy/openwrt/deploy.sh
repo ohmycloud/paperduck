@@ -362,7 +362,30 @@ ssh_exec "
 
 echo "==> Uploading Paperduck binary and procd init script..."
 upload_file "$BUNDLE_DIR/paperduck" "$INSTALL_DIR/paperduck" 755
-upload_file "$BUNDLE_DIR/paperduck.init" "/etc/init.d/paperduck" 755
+upload_file "$SCRIPT_DIR/paperduck.init" "/etc/init.d/paperduck" 755
+
+# When installed on external storage (/mnt/*), add a block hotplug hook so
+# Paperduck starts automatically if the USB mount finishes after S95paperduck.
+HAS_USB_HOTPLUG=0
+case "$INSTALL_DIR" in
+    /mnt/*)
+        HOTPLUG_TMP="$TMP_DIR/99-paperduck"
+        cat > "$HOTPLUG_TMP" <<'EOF'
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+[ -x /etc/init.d/paperduck ] || exit 0
+/etc/init.d/paperduck enabled 2>/dev/null || exit 0
+/etc/init.d/paperduck running 2>/dev/null && exit 0
+(
+    sleep 2
+    /etc/init.d/paperduck running 2>/dev/null || /etc/init.d/paperduck start
+) >/dev/null 2>&1 &
+EOF
+        ssh_exec 'mkdir -p /etc/hotplug.d/block'
+        upload_file "$HOTPLUG_TMP" "/etc/hotplug.d/block/99-paperduck" 755
+        HAS_USB_HOTPLUG=1
+        ;;
+esac
 
 if [ -s "$FONTS_TO_UPLOAD" ]; then
     echo "==> Uploading Chinese fonts to $INSTALL_DIR/fonts/..."
@@ -427,11 +450,21 @@ else
 fi
 
 # Register sysupgrade persistence idempotently.
+# External /mnt/* storage already survives sysupgrade untouched and must not be
+# packed into the RAM-backed /tmp/sysupgrade.tgz archive.
 SYSUPGRADE_BLOCK="$TMP_DIR/sysupgrade.block"
 {
     printf '# BEGIN paperduck\n'
     printf '/etc/paperduck/paperduck.env\n'
-    if [ "$SYSUPGRADE_PRESERVE_ALL" -eq 1 ]; then
+    if [ "$HAS_USB_HOTPLUG" -eq 1 ]; then
+        printf '/etc/init.d/paperduck\n'
+        printf '/etc/rc.d/S95paperduck\n'
+        printf '/etc/hotplug.d/block/99-paperduck\n'
+        case "$REMOTE_DATA_DIR" in
+            /mnt/*) ;;
+            *) printf '%s\n' "$REMOTE_DATA_DIR" ;;
+        esac
+    elif [ "$SYSUPGRADE_PRESERVE_ALL" -eq 1 ]; then
         if [ "${TMPFS_KB:-0}" -gt 0 ] && [ "$TMPFS_KB" -lt 131072 ]; then
             echo "Warning: router /tmp tmpfs is $((TMPFS_KB / 1024)) MB; preserving full binary+fonts during sysupgrade may require more RAM." >&2
         fi
@@ -443,7 +476,10 @@ SYSUPGRADE_BLOCK="$TMP_DIR/sysupgrade.block"
             *) printf '%s\n' "$REMOTE_DATA_DIR" ;;
         esac
     else
-        printf '%s\n' "$REMOTE_DATA_DIR"
+        case "$REMOTE_DATA_DIR" in
+            /mnt/*) ;;
+            *) printf '%s\n' "$REMOTE_DATA_DIR" ;;
+        esac
     fi
     printf '# END paperduck\n'
 } > "$SYSUPGRADE_BLOCK"
@@ -474,7 +510,9 @@ HEALTH_URL="http://${HEALTH_HOST}:${HEALTH_PORT}/health"
 echo "==> Verifying service health at $HEALTH_URL..."
 HEALTH_OK=0
 HEALTH_BODY=""
-for _attempt in 1 2 3 4 5 6 7 8 9 10; do
+_attempt=0
+while [ "$_attempt" -lt 25 ]; do
+    _attempt=$((_attempt + 1))
     if command -v curl >/dev/null 2>&1; then
         if HEALTH_BODY=$(curl -fsS --connect-timeout 2 --max-time 4 "$HEALTH_URL" 2>/dev/null); then
             HEALTH_OK=1
@@ -506,7 +544,10 @@ echo "  Health:       $HEALTH_URL -> $HEALTH_BODY"
 echo "  Web Admin:    http://${HEALTH_HOST}:${HEALTH_PORT}"
 echo "  Install Dir:  $INSTALL_DIR"
 echo "  Database:     $REMOTE_DB_PATH"
-if [ "$SYSUPGRADE_PRESERVE_ALL" -eq 1 ]; then
+if [ "$HAS_USB_HOTPLUG" -eq 1 ]; then
+    echo "  Sysupgrade:   preserving env, init script, and USB hotplug hook in /etc/sysupgrade.conf"
+    echo "                (binary, fonts, and database stay safely on $INSTALL_DIR across upgrades)"
+elif [ "$SYSUPGRADE_PRESERVE_ALL" -eq 1 ]; then
     echo "  Sysupgrade:   preserving config, database, binary, fonts, and init script in /etc/sysupgrade.conf"
 else
     echo "  Sysupgrade:   preserving config and database in /etc/sysupgrade.conf"

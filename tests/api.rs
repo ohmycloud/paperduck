@@ -509,3 +509,192 @@ async fn web_client_route_is_absent_by_default() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn meals_crud_optimistic_concurrency_and_module_selection() {
+    let (app, _, _dir) = setup().await;
+    let invalid = json!({"meal_date":"2026-12-21","slot":"midnight","dishes":"夜宵"});
+    assert_eq!(
+        call(&app, "POST", "/api/meals", Some(TOKEN), Some(invalid))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let input = json!({"meal_date":"2026-12-21","slot":"lunch","dishes":"蒜蓉西兰花 · 黑椒猪排","note":"少油少盐"});
+    let (status, _, body) =
+        call(&app, "POST", "/api/meals", Some(TOKEN), Some(input.clone())).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let created: Value = serde_json::from_slice(&body).unwrap();
+    let path = format!("/api/meals/{}", created["id"].as_str().unwrap());
+
+    let mut update = input;
+    update["dishes"] = json!("清炒油麦菜 · 杂粮饭");
+    update["version"] = json!(1);
+    assert_eq!(
+        call(&app, "PUT", &path, Some(TOKEN), Some(update.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "PUT", &path, Some(TOKEN), Some(update)).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let (_, _, dash_body) = call(&app, "GET", "/api/dashboard", Some(TOKEN), None).await;
+    let dash: Value = serde_json::from_slice(&dash_body).unwrap();
+    assert_eq!(dash["meals"].as_array().unwrap().len(), 1);
+    assert_eq!(dash["meals"][0]["dishes"], "清炒油麦菜 · 杂粮饭");
+
+    // Empty or duplicate modules must be rejected; single module selection persists cleanly.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/config",
+            Some(TOKEN),
+            Some(json!({"title":"家的日常","refresh_seconds":900,"expiring_days":3,"modules":[]}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/config",
+            Some(TOKEN),
+            Some(json!({"title":"朴素一餐","refresh_seconds":900,"expiring_days":3,"modules":["meals"]}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (_, _, cfg_body) = call(&app, "GET", "/api/config", Some(TOKEN), None).await;
+    let cfg: Value = serde_json::from_slice(&cfg_body).unwrap();
+    assert_eq!(cfg["modules"], json!(["meals"]));
+
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("{path}?version=2"),
+            Some(TOKEN),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn manual_refresh_wakes_waiting_device_immediately() {
+    let (app, _, _dir) = setup().await;
+    let dev = create_device(&app).await;
+    let dev_id = dev["id"].as_str().unwrap().to_string();
+    let dev_token = dev["token"].as_str().unwrap().to_string();
+
+    // Start a long-poll /wait request in the background.
+    let wait_app = app.clone();
+    let wait_path = format!("/device/{dev_id}/wait?timeout=30&since=0");
+    let wait_token = dev_token.clone();
+    let wait_task =
+        tokio::spawn(
+            async move { call(&wait_app, "GET", &wait_path, Some(&wait_token), None).await },
+        );
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+    // Trigger manual refresh from admin API.
+    let (status, _, body) = call(
+        &app,
+        "POST",
+        &format!("/api/devices/{dev_id}/refresh"),
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let res: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(res["nonce"], 1);
+    assert_eq!(res["waiting"], 1);
+
+    // Waiting device must wake immediately with 200 and updated x-refresh-nonce.
+    let (w_status, w_headers, w_body) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), wait_task)
+            .await
+            .expect("wait did not wake promptly")
+            .unwrap();
+    assert_eq!(w_status, StatusCode::OK);
+    assert_eq!(w_headers["x-refresh-nonce"], "1");
+    let w_json: Value = serde_json::from_slice(&w_body).unwrap();
+    assert_eq!(w_json["refresh"], true);
+    assert_eq!(w_json["nonce"], 1);
+
+    // A follow-up /wait with stale since=0 also wakes immediately without blocking.
+    let (s2, h2, _) = call(
+        &app,
+        "GET",
+        &format!("/device/{dev_id}/wait?timeout=30&since=0"),
+        Some(&dev_token),
+        None,
+    )
+    .await;
+    assert_eq!(s2, StatusCode::OK);
+    assert_eq!(h2["x-refresh-nonce"], "1");
+}
+
+#[tokio::test]
+async fn bulk_clear_endpoints_remove_all_items_per_module() {
+    let (app, _, _dir) = setup().await;
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/ingredients",
+            Some(TOKEN),
+            Some(ingredient())
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/chores",
+            Some(TOKEN),
+            Some(json!({"title":"浇花","assignee":"她","due_on":"2026-12-21"}))
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/meals",
+            Some(TOKEN),
+            Some(json!({"meal_date":"2026-12-21","slot":"dinner","dishes":"清蒸鲈鱼"}))
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+
+    for path in ["/api/ingredients", "/api/chores", "/api/meals"] {
+        let (status, _, body) = call(&app, "DELETE", path, Some(TOKEN), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let res: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["deleted"], 1);
+    }
+    let (_, _, dash_body) = call(&app, "GET", "/api/dashboard", Some(TOKEN), None).await;
+    let dash: Value = serde_json::from_slice(&dash_body).unwrap();
+    assert!(dash["ingredients"].as_array().unwrap().is_empty());
+    assert!(dash["chores"].as_array().unwrap().is_empty());
+    assert!(dash["meals"].as_array().unwrap().is_empty());
+}

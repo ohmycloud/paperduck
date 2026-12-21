@@ -10,7 +10,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use std::{collections::HashMap, str::FromStr, sync::Arc};
-use tokio::sync::{Mutex, Notify, Semaphore};
+use tokio::sync::{Mutex, Notify, Semaphore, watch};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -21,6 +21,7 @@ pub struct AppState {
     pub cache: Arc<Mutex<HashMap<String, CachedFrame>>>,
     pub render_slots: Arc<Semaphore>,
     pub changed: Arc<Notify>,
+    pub refresh_channels: Arc<Mutex<HashMap<String, watch::Sender<u64>>>>,
 }
 #[derive(Clone)]
 pub struct CachedFrame {
@@ -63,7 +64,29 @@ impl AppState {
             cache: Default::default(),
             render_slots: Arc::new(Semaphore::new(2)),
             changed: Arc::new(Notify::new()),
+            refresh_channels: Default::default(),
         })
+    }
+    pub async fn refresh_channel(&self, device_id: &str) -> watch::Sender<u64> {
+        let mut channels = self.refresh_channels.lock().await;
+        channels
+            .entry(device_id.to_string())
+            .or_insert_with(|| watch::channel(0u64).0)
+            .clone()
+    }
+    pub async fn trigger_refresh(&self, device_id: &str) -> (u64, usize) {
+        let tx = self.refresh_channel(device_id).await;
+        let waiting = tx.receiver_count();
+        let mut next = 0;
+        tx.send_modify(|v| {
+            *v = v.wrapping_add(1);
+            next = *v;
+        });
+        (next, waiting)
+    }
+    pub async fn remove_device_state(&self, device_id: &str) {
+        self.cache.lock().await.remove(device_id);
+        self.refresh_channels.lock().await.remove(device_id);
     }
     pub async fn device(&self, id: &str) -> Result<Device> {
         sqlx::query_as("SELECT id,name,width,height,token_hash,config_override,last_seen,created_at FROM devices WHERE id=? AND household_id='home'")
@@ -87,6 +110,8 @@ impl AppState {
             .fetch_all(&mut *tx).await?;
         let chores = sqlx::query_as("SELECT id,title,assignee,due_on,completed,version FROM chores WHERE household_id='home' ORDER BY completed,due_on,id")
             .fetch_all(&mut *tx).await?;
+        let meals = sqlx::query_as("SELECT id,meal_date,slot,dishes,note,version FROM meals WHERE household_id='home' ORDER BY meal_date,CASE slot WHEN 'breakfast' THEN 1 WHEN 'lunch' THEN 2 WHEN 'dinner' THEN 3 ELSE 4 END,id")
+            .fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(Snapshot {
             date: chrono::Utc::now()
@@ -96,6 +121,7 @@ impl AppState {
             config: serde_json::from_str(&config).map_err(|e| AppError::Internal(e.to_string()))?,
             ingredients,
             chores,
+            meals,
         })
     }
     pub async fn frame(&self, device: &Device) -> Result<(CachedFrame, u32)> {

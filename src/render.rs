@@ -22,6 +22,72 @@ pub trait Widget {
 }
 pub struct InventoryWidget;
 pub struct ChoresWidget;
+pub struct MealsWidget;
+
+fn meal_slot_label(slot: &str) -> &'static str {
+    match slot {
+        "breakfast" => "早餐",
+        "lunch" => "午餐",
+        "dinner" => "晚餐",
+        _ => "加餐",
+    }
+}
+
+fn active_modules(s: &Snapshot) -> Vec<&str> {
+    let valid: Vec<&str> = s
+        .config
+        .modules
+        .iter()
+        .map(String::as_str)
+        .filter(|m| matches!(*m, "ingredients" | "chores" | "meals"))
+        .collect();
+    if valid.is_empty() {
+        vec!["ingredients", "chores", "meals"]
+    } else {
+        valid
+    }
+}
+
+fn render_module(name: &str, s: &Snapshot, area: Rect, svg: &mut String) {
+    match name {
+        "ingredients" => InventoryWidget.render(s, area, svg),
+        "chores" => ChoresWidget.render(s, area, svg),
+        "meals" => MealsWidget.render(s, area, svg),
+        _ => {}
+    }
+}
+
+fn module_want_height(name: &str, s: &Snapshot, row_h: f32) -> f32 {
+    let count = match name {
+        "ingredients" => s.ingredients.len(),
+        "chores" => s.chores.iter().filter(|c| !c.completed).count(),
+        "meals" => s.meals.iter().filter(|m| m.meal_date >= s.date).count(),
+        _ => 0,
+    };
+    66.0 + count.max(1) as f32 * row_h
+}
+
+fn allocate_heights(wants: &[f32], avail_h: f32, min_h: f32) -> Vec<f32> {
+    let n = wants.len();
+    if n == 0 {
+        return vec![];
+    }
+    if n == 1 {
+        return vec![avail_h.max(0.0)];
+    }
+    let floor = min_h.min(avail_h / n as f32);
+    let extra_pool = (avail_h - floor * n as f32).max(0.0);
+    let extras: Vec<f32> = wants.iter().map(|w| (*w - floor).max(0.0)).collect();
+    let extra_sum: f32 = extras.iter().sum();
+    if extra_sum <= 0.0 {
+        vec![avail_h / n as f32; n]
+    } else {
+        extras
+            .into_iter()
+            .map(|e| floor + extra_pool * (e / extra_sum))
+            .collect()
+    }
+}
 
 pub fn escape(value: &str) -> String {
     value
@@ -182,7 +248,12 @@ impl Widget for InventoryWidget {
             "冰箱食材",
             &format!("共 {} 项", s.ingredients.len()),
         );
-        let row_h = if wide { 112.0 } else { 88.0 };
+        let compact = wide && area.height < 420.0;
+        let row_h = if wide {
+            if compact { 92.0 } else { 112.0 }
+        } else {
+            88.0
+        };
         let overflow_h = if wide { 38.0 } else { 30.0 };
         let usable_h = (area.height - header_h).max(0.0);
         let max_rows = (usable_h / row_h).floor() as usize;
@@ -214,29 +285,40 @@ impl Widget for InventoryWidget {
             let (label, badge) = ingredient_status(days, s.config.expiring_days, &item.expires_on);
             let title_text = format!("{}  {}{}", item.name, item.quantity, item.unit);
             if wide {
+                let title_size = if compact { 34 } else { 38 };
+                let sub_size = if compact { 23 } else { 26 };
+                let title_y = if compact { 38.0 } else { 44.0 };
+                let sub_y = if compact { 72.0 } else { 86.0 };
+                let badge_y = if compact { 28.0 } else { 32.0 };
                 let badge_w = match badge {
-                    Some(style) => {
-                        badge_right(svg, x + area.width, row_top + 32.0, 26, style, &label)
-                    }
+                    Some(style) => badge_right(
+                        svg,
+                        x + area.width,
+                        row_top + badge_y,
+                        if compact { 23 } else { 26 },
+                        style,
+                        &label,
+                    ),
                     None => {
                         text_right(
                             svg,
                             x + area.width,
-                            row_top + 44.0,
-                            28,
+                            row_top + title_y,
+                            if compact { 25 } else { 28 },
                             true,
                             "#333",
                             &label,
                         );
-                        visual_em(&label) * 28.0
+                        visual_em(&label) * if compact { 25.0 } else { 28.0 }
                     }
                 };
-                let max_chars = (((area.width - badge_w - 28.0) / 38.0).floor() as usize).max(6);
+                let max_chars =
+                    (((area.width - badge_w - 28.0) / title_size as f32).floor() as usize).max(6);
                 text_styled(
                     svg,
                     x,
-                    row_top + 44.0,
-                    38,
+                    row_top + title_y,
+                    title_size,
                     true,
                     "#000",
                     "start",
@@ -252,8 +334,8 @@ impl Widget for InventoryWidget {
                 text_styled(
                     svg,
                     x,
-                    row_top + 86.0,
-                    26,
+                    row_top + sub_y,
+                    sub_size,
                     false,
                     "#333",
                     "start",
@@ -329,7 +411,12 @@ impl Widget for ChoresWidget {
             "家庭待办",
             &format!("待办 {} 项", pending.len()),
         );
-        let row_h = if wide { 112.0 } else { 88.0 };
+        let compact = wide && area.height < 420.0;
+        let row_h = if wide {
+            if compact { 92.0 } else { 112.0 }
+        } else {
+            88.0
+        };
         let overflow_h = if wide { 38.0 } else { 30.0 };
         let usable_h = (area.height - header_h).max(0.0);
         let max_rows = (usable_h / row_h).floor() as usize;
@@ -361,29 +448,40 @@ impl Widget for ChoresWidget {
                 (item.due_on.as_str(), None)
             };
             if wide {
+                let title_size = if compact { 34 } else { 38 };
+                let sub_size = if compact { 23 } else { 26 };
+                let title_y = if compact { 38.0 } else { 44.0 };
+                let sub_y = if compact { 72.0 } else { 86.0 };
+                let badge_y = if compact { 28.0 } else { 32.0 };
                 let badge_w = match badge {
-                    Some(style) => {
-                        badge_right(svg, x + area.width, row_top + 32.0, 26, style, status)
-                    }
+                    Some(style) => badge_right(
+                        svg,
+                        x + area.width,
+                        row_top + badge_y,
+                        if compact { 23 } else { 26 },
+                        style,
+                        status,
+                    ),
                     None => {
                         text_right(
                             svg,
                             x + area.width,
-                            row_top + 44.0,
-                            28,
+                            row_top + title_y,
+                            if compact { 25 } else { 28 },
                             true,
                             "#333",
                             status,
                         );
-                        visual_em(status) * 28.0
+                        visual_em(status) * if compact { 25.0 } else { 28.0 }
                     }
                 };
-                let max_chars = (((area.width - badge_w - 28.0) / 38.0).floor() as usize).max(6);
+                let max_chars =
+                    (((area.width - badge_w - 28.0) / title_size as f32).floor() as usize).max(6);
                 text_styled(
                     svg,
                     x,
-                    row_top + 44.0,
-                    38,
+                    row_top + title_y,
+                    title_size,
                     true,
                     "#000",
                     "start",
@@ -397,8 +495,8 @@ impl Widget for ChoresWidget {
                 text_styled(
                     svg,
                     x,
-                    row_top + 86.0,
-                    26,
+                    row_top + sub_y,
+                    sub_size,
                     false,
                     "#333",
                     "start",
@@ -462,6 +560,159 @@ impl Widget for ChoresWidget {
         }
     }
 }
+impl Widget for MealsWidget {
+    fn render(&self, s: &Snapshot, area: Rect, svg: &mut String) {
+        let wide = area.width >= 600.0;
+        let upcoming: Vec<_> = s.meals.iter().filter(|m| m.meal_date >= s.date).collect();
+        let today_count = upcoming.iter().filter(|m| m.meal_date == s.date).count();
+        let count_text = if today_count > 0 {
+            format!("今日 {} 餐", today_count)
+        } else if !upcoming.is_empty() {
+            format!("计划 {} 餐", upcoming.len())
+        } else {
+            "今日待定".into()
+        };
+        let (x, y) = (area.x, area.y);
+        let header_h = section_header(svg, area, wide, "朴素一餐", &count_text);
+        let compact = wide && area.height < 420.0;
+        let row_h = if wide {
+            if compact { 92.0 } else { 112.0 }
+        } else {
+            88.0
+        };
+        let overflow_h = if wide { 38.0 } else { 30.0 };
+        let usable_h = (area.height - header_h).max(0.0);
+        let max_rows = (usable_h / row_h).floor() as usize;
+        let rows = if upcoming.len() > max_rows {
+            ((usable_h - overflow_h).max(0.0) / row_h).floor() as usize
+        } else {
+            max_rows
+        };
+        if upcoming.is_empty() {
+            text_styled(
+                svg,
+                x,
+                y + header_h + if wide { 54.0 } else { 42.0 },
+                if wide { 32 } else { 24 },
+                false,
+                "#333",
+                "start",
+                "今天吃点什么？在手机记下今日三餐",
+            );
+            return;
+        }
+        for (i, item) in upcoming.iter().take(rows).enumerate() {
+            let row_top = y + header_h + i as f32 * row_h;
+            let slot_name = meal_slot_label(&item.slot);
+            let is_today = item.meal_date == s.date;
+            let (badge_label, style) = if is_today {
+                (format!("今日 · {slot_name}"), BadgeStyle::Inverted)
+            } else {
+                let short_date = item.meal_date.get(5..).unwrap_or(&item.meal_date);
+                (format!("{short_date} · {slot_name}"), BadgeStyle::Outlined)
+            };
+            if wide {
+                let title_size = if compact { 34 } else { 38 };
+                let sub_size = if compact { 23 } else { 26 };
+                let title_y = if compact { 38.0 } else { 44.0 };
+                let sub_y = if compact { 72.0 } else { 86.0 };
+                let badge_y = if compact { 28.0 } else { 32.0 };
+                let badge_w = badge_right(
+                    svg,
+                    x + area.width,
+                    row_top + badge_y,
+                    if compact { 23 } else { 26 },
+                    style,
+                    &badge_label,
+                );
+                let max_chars =
+                    (((area.width - badge_w - 28.0) / title_size as f32).floor() as usize).max(6);
+                text_styled(
+                    svg,
+                    x,
+                    row_top + title_y,
+                    title_size,
+                    true,
+                    "#000",
+                    "start",
+                    &shortened(&item.dishes, max_chars),
+                );
+                let sub = if !item.note.trim().is_empty() {
+                    item.note.clone()
+                } else if is_today {
+                    format!("今日{}菜单", slot_name)
+                } else {
+                    format!("{} · {}", item.meal_date, slot_name)
+                };
+                text_styled(
+                    svg,
+                    x,
+                    row_top + sub_y,
+                    sub_size,
+                    false,
+                    "#333",
+                    "start",
+                    &shortened(&sub, 34),
+                );
+                line(svg, x, row_top + row_h - 4.0, area.width, "#999", 1.5);
+            } else {
+                let max_chars = ((area.width / 30.0).floor() as usize).max(6);
+                text_styled(
+                    svg,
+                    x,
+                    row_top + 34.0,
+                    30,
+                    true,
+                    "#000",
+                    "start",
+                    &shortened(&item.dishes, max_chars),
+                );
+                let compact_badge = if is_today {
+                    slot_name.to_string()
+                } else {
+                    badge_label
+                };
+                let badge_w = badge_right(
+                    svg,
+                    x + area.width,
+                    row_top + 61.0,
+                    20,
+                    style,
+                    &compact_badge,
+                );
+                let sub = if !item.note.trim().is_empty() {
+                    item.note.clone()
+                } else {
+                    item.meal_date.clone()
+                };
+                let sub_max = (((area.width - badge_w - 16.0) / 22.0).floor() as usize).max(4);
+                text_styled(
+                    svg,
+                    x,
+                    row_top + 70.0,
+                    22,
+                    false,
+                    "#333",
+                    "start",
+                    &shortened(&sub, sub_max),
+                );
+                line(svg, x, row_top + row_h - 3.0, area.width, "#999", 1.0);
+            }
+        }
+        if upcoming.len() > rows {
+            text_styled(
+                svg,
+                x,
+                y + area.height - 6.0,
+                if wide { 24 } else { 20 },
+                true,
+                "#333",
+                "start",
+                &format!("另有 {} 餐计划", upcoming.len() - rows),
+            );
+        }
+    }
+}
 impl Renderer {
     pub fn new(font: Option<&str>) -> Result<Self> {
         let mut options = usvg::Options::default();
@@ -506,6 +757,12 @@ impl Renderer {
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 1000 {h}"><rect width="1000" height="{h}" fill="white"/><g fill="black" font-family="{}">"#,
             escape(&self.options.font_family)
         );
+        let modules = active_modules(s);
+        let footer_text = if modules.contains(&"ingredients") {
+            "PAPERDUCK / 家的日常 · 过期食材请勿食用"
+        } else {
+            "PAPERDUCK / 家的日常 · 一蔬一饭，日日是好日"
+        };
         if portrait {
             text_styled(
                 &mut svg,
@@ -522,40 +779,31 @@ impl Renderer {
 
             let top_y = 118.0;
             let footer_h = 54.0;
-            let gap = 34.0;
-            let avail_h = (h - top_y - footer_h - gap).max(300.0);
-            let pending_count = s.chores.iter().filter(|c| !c.completed).count();
-            let inv_want = 66.0 + s.ingredients.len().max(1) as f32 * 112.0;
-            let chore_want = 66.0 + pending_count.max(1) as f32 * 112.0;
-            let min_h = 280.0_f32.min(avail_h * 0.45);
-            let inv_h = if inv_want + chore_want <= avail_h {
-                inv_want.max(min_h)
-            } else {
-                let ratio = inv_want / (inv_want + chore_want);
-                (avail_h * ratio).clamp(min_h, avail_h - min_h)
-            };
-            let chore_h = (avail_h - inv_h).max(0.0);
-
-            InventoryWidget.render(
-                s,
-                Rect {
-                    x: 36.0,
-                    y: top_y,
-                    width: 928.0,
-                    height: inv_h,
-                },
-                &mut svg,
-            );
-            ChoresWidget.render(
-                s,
-                Rect {
-                    x: 36.0,
-                    y: top_y + inv_h + gap,
-                    width: 928.0,
-                    height: chore_h,
-                },
-                &mut svg,
-            );
+            let gap = if modules.len() >= 3 { 24.0 } else { 34.0 };
+            let avail_h =
+                (h - top_y - footer_h - gap * (modules.len().saturating_sub(1)) as f32).max(300.0);
+            let est_row_h = if modules.len() >= 3 { 92.0 } else { 112.0 };
+            let min_h = if modules.len() >= 3 { 220.0 } else { 280.0 };
+            let wants: Vec<f32> = modules
+                .iter()
+                .map(|m| module_want_height(m, s, est_row_h))
+                .collect();
+            let heights = allocate_heights(&wants, avail_h, min_h);
+            let mut cursor_y = top_y;
+            for (module, mod_h) in modules.iter().zip(heights) {
+                render_module(
+                    module,
+                    s,
+                    Rect {
+                        x: 36.0,
+                        y: cursor_y,
+                        width: 928.0,
+                        height: mod_h,
+                    },
+                    &mut svg,
+                );
+                cursor_y += mod_h + gap;
+            }
             line(&mut svg, 36.0, h - 46.0, 928.0, "#999", 1.5);
             text_styled(
                 &mut svg,
@@ -565,7 +813,7 @@ impl Renderer {
                 false,
                 "#444",
                 "start",
-                "PAPERDUCK / 家的日常 · 过期食材请勿食用",
+                footer_text,
             );
         } else {
             text_styled(
@@ -580,34 +828,90 @@ impl Renderer {
             );
             text_right(&mut svg, 968.0, 56.0, 28, true, "#333", &s.date);
             line(&mut svg, 32.0, 78.0, 936.0, "#000", 3.5);
-            InventoryWidget.render(
-                s,
-                Rect {
-                    x: 32.0,
-                    y: 96.0,
-                    width: 530.0,
-                    height: h - 146.0,
-                },
-                &mut svg,
-            );
-            ChoresWidget.render(
-                s,
-                Rect {
-                    x: 594.0,
-                    y: 96.0,
-                    width: 374.0,
-                    height: h - 146.0,
-                },
-                &mut svg,
-            );
+            let body_h = (h - 146.0).max(200.0);
+            match modules.len() {
+                1 => {
+                    render_module(
+                        modules[0],
+                        s,
+                        Rect {
+                            x: 32.0,
+                            y: 96.0,
+                            width: 936.0,
+                            height: body_h,
+                        },
+                        &mut svg,
+                    );
+                }
+                2 => {
+                    render_module(
+                        modules[0],
+                        s,
+                        Rect {
+                            x: 32.0,
+                            y: 96.0,
+                            width: 530.0,
+                            height: body_h,
+                        },
+                        &mut svg,
+                    );
+                    render_module(
+                        modules[1],
+                        s,
+                        Rect {
+                            x: 594.0,
+                            y: 96.0,
+                            width: 374.0,
+                            height: body_h,
+                        },
+                        &mut svg,
+                    );
+                }
+                _ => {
+                    render_module(
+                        modules[0],
+                        s,
+                        Rect {
+                            x: 32.0,
+                            y: 96.0,
+                            width: 510.0,
+                            height: body_h,
+                        },
+                        &mut svg,
+                    );
+                    let r_gap = 22.0;
+                    let r_avail = (body_h - r_gap).max(160.0);
+                    let r_wants = [
+                        module_want_height(modules[1], s, 88.0),
+                        module_want_height(modules[2], s, 88.0),
+                    ];
+                    let r_heights = allocate_heights(&r_wants, r_avail, 160.0);
+                    render_module(
+                        modules[1],
+                        s,
+                        Rect {
+                            x: 574.0,
+                            y: 96.0,
+                            width: 394.0,
+                            height: r_heights[0],
+                        },
+                        &mut svg,
+                    );
+                    render_module(
+                        modules[2],
+                        s,
+                        Rect {
+                            x: 574.0,
+                            y: 96.0 + r_heights[0] + r_gap,
+                            width: 394.0,
+                            height: r_heights[1],
+                        },
+                        &mut svg,
+                    );
+                }
+            }
             line(&mut svg, 32.0, h - 38.0, 936.0, "#999", 1.0);
-            text(
-                &mut svg,
-                32.0,
-                h - 14.0,
-                19,
-                "PAPERDUCK / 家的日常 · 过期食材请勿食用",
-            );
+            text(&mut svg, 32.0, h - 14.0, 19, footer_text);
         }
         svg.push_str("</g></svg>");
         svg
@@ -676,15 +980,16 @@ pub fn dither_gray16(input: &[u8], width: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{Chore, DisplayConfig, Ingredient};
+    use crate::models::{Chore, DisplayConfig, Ingredient, Meal};
 
     fn sample_snapshot() -> Snapshot {
         Snapshot {
             date: "2026-12-13".into(),
             config: DisplayConfig {
-                title: "朴素一餐".into(),
+                title: "家的日常".into(),
                 refresh_seconds: 900,
                 expiring_days: 3,
+                modules: vec!["ingredients".into(), "chores".into()],
             },
             ingredients: vec![
                 Ingredient {
@@ -728,6 +1033,24 @@ mod tests {
                     version: 1,
                 },
             ],
+            meals: vec![
+                Meal {
+                    id: "m1".into(),
+                    meal_date: "2026-12-13".into(),
+                    slot: "lunch".into(),
+                    dishes: "蒜蓉西兰花 · 黑椒猪排".into(),
+                    note: "少油少盐".into(),
+                    version: 1,
+                },
+                Meal {
+                    id: "m2".into(),
+                    meal_date: "2026-12-13".into(),
+                    slot: "dinner".into(),
+                    dishes: "番茄鸡蛋面".into(),
+                    note: "".into(),
+                    version: 1,
+                },
+            ],
         }
     }
 
@@ -766,5 +1089,25 @@ mod tests {
         assert!(svg.contains(r#"x="594""#));
         assert!(svg.contains("已过期 · 请丢弃"));
         assert!(svg.contains("已逾期"));
+    }
+    #[test]
+    fn portrait_renders_all_three_modules_and_single_meal_module() {
+        let renderer = Renderer::new(None).unwrap();
+        let mut all = sample_snapshot();
+        all.config.modules = vec!["ingredients".into(), "chores".into(), "meals".into()];
+        let svg_all = renderer.svg(&all, 1072, 1448);
+        assert!(svg_all.contains("冰箱食材"));
+        assert!(svg_all.contains("家庭待办"));
+        assert!(svg_all.contains("朴素一餐"));
+        assert!(svg_all.contains("今日 · 午餐"));
+        assert!(svg_all.contains("蒜蓉西兰花 · 黑椒猪排"));
+
+        let mut meals_only = sample_snapshot();
+        meals_only.config.modules = vec!["meals".into()];
+        let svg_meals = renderer.svg(&meals_only, 1072, 1448);
+        assert!(svg_meals.contains("朴素一餐"));
+        assert!(svg_meals.contains("番茄鸡蛋面"));
+        assert!(!svg_meals.contains("冰箱食材"));
+        assert!(!svg_meals.contains("家庭待办"));
     }
 }

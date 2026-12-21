@@ -20,8 +20,9 @@ FBINK=${FBINK:-fbink}
 INTERVAL=${INTERVAL:-900}
 FULL_REFRESH_EVERY=${FULL_REFRESH_EVERY:-12}
 SLEEP_MODE=${SLEEP_MODE:-sleep}
-case "$INTERVAL:$FULL_REFRESH_EVERY" in *[!0-9:]*|:*|*:) echo "Invalid intervals" >&2; exit 1;; esac
-[ "$INTERVAL" -ge 60 ] && [ "$INTERVAL" -le 86400 ] && [ "$FULL_REFRESH_EVERY" -ge 1 ] || exit 1
+WAIT_CHUNK=${WAIT_CHUNK:-60}
+case "$INTERVAL:$FULL_REFRESH_EVERY:$WAIT_CHUNK" in *[!0-9:]*|:*|*:) echo "Invalid intervals" >&2; exit 1;; esac
+[ "$INTERVAL" -ge 60 ] && [ "$INTERVAL" -le 86400 ] && [ "$FULL_REFRESH_EVERY" -ge 1 ] && [ "$WAIT_CHUNK" -ge 1 ] && [ "$WAIT_CHUNK" -le 60 ] || exit 1
 case "$SERVER_URL" in
     https://*) ;;
     http://*) [ "${ALLOW_HTTP:-0}" = 1 ] || { echo "HTTP requires ALLOW_HTTP=1 on a trusted LAN" >&2; exit 1; } ;;
@@ -38,10 +39,15 @@ trap 'exit 130' INT TERM HUP
 COUNT=0
 [ ! -r "$STATE_DIR/count" ] || read -r COUNT < "$STATE_DIR/count" || COUNT=0
 case "$COUNT" in ''|*[!0-9]*) COUNT=0;; esac
+REFRESH_NONCE=0
+FORCE_DRAW=0
 while :; do
     ETAG=""
-    # ETag is only valid after a frame has actually been displayed.
-    if [ -s "$STATE_DIR/frame.png" ] && [ -r "$STATE_DIR/etag" ]; then read -r ETAG < "$STATE_DIR/etag" || ETAG=""; fi
+    # ETag is only valid after a frame has actually been displayed; manual refresh forces a fresh draw.
+    if [ "$FORCE_DRAW" -eq 0 ] && [ -s "$STATE_DIR/frame.png" ] && [ -r "$STATE_DIR/etag" ]; then
+        read -r ETAG < "$STATE_DIR/etag" || ETAG=""
+    fi
+    FORCE_DRAW=0
     if [ -n "$ETAG" ]; then
         CODE=$(curl --silent --show-error --connect-timeout 15 --max-time 90 \
             -H "Authorization: Bearer $DEVICE_TOKEN" -H "If-None-Match: $ETAG" \
@@ -85,12 +91,46 @@ while :; do
     if [ "$SUCCESS" -eq 1 ]; then
         NEXT=$(awk 'tolower($1)=="x-next-refresh-seconds:" {gsub(/\r/, "", $2); print $2}' "$TMP/headers")
         case "$NEXT" in ''|*[!0-9]*) ;; *) if [ "$NEXT" -ge 60 ] && [ "$NEXT" -le 86400 ]; then INTERVAL=$NEXT; fi;; esac
+        NONCE=$(awk 'tolower($1)=="x-refresh-nonce:" {gsub(/\r/, "", $2); print $2}' "$TMP/headers")
+        case "$NONCE" in ''|*[!0-9]*) ;; *) REFRESH_NONCE=$NONCE;; esac
     fi
     if [ "$ONCE" -eq 1 ]; then [ "$SUCCESS" -eq 1 ]; exit $?; fi
     # Suspend is opt-in: firmware Wi-Fi recovery and powerd interaction require hardware testing.
     if [ "$SLEEP_MODE" = rtcwake ]; then
         rtcwake -m mem -s "$INTERVAL" || sleep "$INTERVAL"
     else
-        sleep "$INTERVAL"
+        # Long-poll /wait in chunks so Web manual refresh wakes Kindle within ~1-2s
+        # while still honoring INTERVAL (default 900s) and falling back cleanly offline.
+        REMAINING=$INTERVAL
+        while [ "$REMAINING" -gt 0 ]; do
+            CHUNK=$WAIT_CHUNK
+            if [ "$REMAINING" -lt "$CHUNK" ]; then CHUNK=$REMAINING; fi
+            T0=$(date +%s)
+            WAIT_CODE=$(curl --silent --connect-timeout 10 --max-time $((CHUNK + 10)) \
+                -H "Authorization: Bearer $DEVICE_TOKEN" \
+                -D "$TMP/wait_headers" -o "$TMP/wait_body" -w '%{http_code}' \
+                "${SERVER_URL%/}/device/$DEVICE_ID/wait?timeout=${CHUNK}&since=${REFRESH_NONCE}") || WAIT_CODE=000
+            case "$WAIT_CODE" in
+                200)
+                    NEW_NONCE=$(awk 'tolower($1)=="x-refresh-nonce:" {gsub(/\r/, "", $2); print $2}' "$TMP/wait_headers")
+                    case "$NEW_NONCE" in ''|*[!0-9]*) ;; *) REFRESH_NONCE=$NEW_NONCE;; esac
+                    FORCE_DRAW=1
+                    break
+                    ;;
+                204)
+                    NEW_NONCE=$(awk 'tolower($1)=="x-refresh-nonce:" {gsub(/\r/, "", $2); print $2}' "$TMP/wait_headers")
+                    case "$NEW_NONCE" in ''|*[!0-9]*) ;; *) REFRESH_NONCE=$NEW_NONCE;; esac
+                    ;;
+                *)
+                    T1=$(date +%s)
+                    ELAPSED=$((T1 - T0))
+                    if [ "$ELAPSED" -lt "$CHUNK" ]; then sleep $((CHUNK - ELAPSED)); fi
+                    ;;
+            esac
+            T1=$(date +%s)
+            ELAPSED=$((T1 - T0))
+            if [ "$ELAPSED" -lt 1 ]; then ELAPSED=1; fi
+            REMAINING=$((REMAINING - ELAPSED))
+        done
     fi
 done

@@ -2,12 +2,20 @@ use crate::error::{AppError, Result};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
+pub const ALL_MODULES: [&str; 3] = ["ingredients", "chores", "meals"];
+
+pub fn default_modules() -> Vec<String> {
+    ALL_MODULES.iter().map(|s| (*s).to_string()).collect()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayConfig {
     pub title: String,
     pub refresh_seconds: u32,
     pub expiring_days: u32,
+    #[serde(default = "default_modules")]
+    pub modules: Vec<String>,
 }
 impl DisplayConfig {
     pub fn validate(&self) -> Result<()> {
@@ -16,6 +24,17 @@ impl DisplayConfig {
             return Err(AppError::Invalid(
                 "刷新间隔须为 60–86400 秒，临期天数须为 0–14".into(),
             ));
+        }
+        if self.modules.is_empty() || self.modules.len() > ALL_MODULES.len() {
+            return Err(AppError::Invalid("至少选择一个看板显示模块".into()));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for m in &self.modules {
+            if !ALL_MODULES.contains(&m.as_str()) || !seen.insert(m.as_str()) {
+                return Err(AppError::Invalid(
+                    "显示模块仅支持 ingredients、chores、meals 且不可重复".into(),
+                ));
+            }
         }
         Ok(())
     }
@@ -171,10 +190,46 @@ impl VersionQuery {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Meal {
+    pub id: String,
+    pub meal_date: String,
+    pub slot: String,
+    pub dishes: String,
+    pub note: String,
+    pub version: i64,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MealInput {
+    pub meal_date: String,
+    pub slot: String,
+    pub dishes: String,
+    #[serde(default)]
+    pub note: String,
+    pub version: Option<i64>,
+}
+impl MealInput {
+    pub fn validate(&self) -> Result<()> {
+        date(&self.meal_date)?;
+        if !["breakfast", "lunch", "dinner", "snack"].contains(&self.slot.as_str()) {
+            return Err(AppError::Invalid(
+                "餐次须为 breakfast、lunch、dinner 或 snack".into(),
+            ));
+        }
+        text(&self.dishes, "菜品内容", 80)?;
+        if self.note.chars().count() > 60 || self.note.chars().any(char::is_control) {
+            return Err(AppError::Invalid("备注不能含控制字符或超过 60 字".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct Snapshot {
     pub date: String,
     pub config: DisplayConfig,
     pub ingredients: Vec<Ingredient>,
     pub chores: Vec<Chore>,
+    pub meals: Vec<Meal>,
 }

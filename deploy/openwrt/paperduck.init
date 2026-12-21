@@ -65,6 +65,15 @@ start_service() {
 	fi
 
 	read_env_overrides
+	case "$BIN_VAL" in
+		/mnt/*)
+			wait_i=0
+			while [ ! -x "$BIN_VAL" ] && [ "$wait_i" -lt 15 ]; do
+				sleep 1
+				wait_i=$((wait_i + 1))
+			done
+			;;
+	esac
 	if [ ! -x "$BIN_VAL" ]; then
 		logger -t paperduck "Binary not executable: $BIN_VAL"
 		return 1
