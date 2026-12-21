@@ -5,6 +5,7 @@
   "build": 1,
   "nsh": "=0.9.0",
   "entry": "App.tsx",
+  "icon": "assets/icon.png",
   "theme": "theme.json",
   "locales": ["zh-CN"],
   "window": {
