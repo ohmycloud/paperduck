@@ -76,6 +76,13 @@
 # 仅升级 Kindle 上的 paperduck.sh（保留原 paperduck.conf）并重启常驻进程
 ./scripts/setup-kindle.sh --upgrade-script --kindle root@192.168.1.109
 
+# 启用专用看板模式（禁止「休眠中」弹窗 + 停止顶部状态栏，可选 --frontlight 0 关背光省电）
+./scripts/setup-kindle.sh --enable-kiosk --kindle root@192.168.1.109
+./scripts/setup-kindle.sh --enable-kiosk --frontlight 0 --kindle root@192.168.1.109
+
+# 随时恢复 Kindle 正常看书界面与自动休眠（或长按电源键重启）
+./scripts/setup-kindle.sh --restore-ui --kindle root@192.168.1.109
+
 # 端到端测试「⚡ 立即刷新墨水屏」（验证 3 秒内唤醒 Kindle 刷新）
 ./scripts/setup-kindle.sh --refresh-test --router root@192.168.1.1 --kindle root@192.168.1.109
 

@@ -9,3 +9,8 @@ INTERVAL=900
 FULL_REFRESH_EVERY=12
 # First verify battery, powerd and Wi-Fi wakeup on the actual firmware.
 SLEEP_MODE=sleep
+# Set KIOSK_MODE=1 for a dedicated dashboard: disables sleep ("休眠中") and stops lab126_gui (top status bar).
+# Restore normal reading UI anytime with `./scripts/setup-kindle.sh --restore-ui` or by rebooting Kindle.
+KIOSK_MODE=0
+# Optional: set frontlight brightness in kiosk mode (0 = off, 24 = max). Leave empty to keep current level.
+FRONTLIGHT_LEVEL=

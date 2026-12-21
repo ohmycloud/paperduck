@@ -36,7 +36,33 @@ HTTPS 需要有效的系统 CA 证书／时钟；脚本不会使用 curl -k。�
 
 ## 休眠与省电
 
-默认 `SLEEP_MODE=sleep`，仅普通定时等待，**不是低功耗已验证方案**。
+默认 `SLEEP_MODE=sleep`，通过分片长轮询 `/device/{id}/wait` 等待服务端刷新间隔（默认 900 秒）：收到 Web/App 的「⚡ 立即刷新墨水屏」指令时可在 1–2 秒内唤醒并强制刷屏；断网或旧服务端自动回退普通 `sleep`。**注意该模式不是低功耗深度休眠方案**。
+
+### 专用看板模式（去除「休眠中」弹窗与顶部状态栏）
+
+Kindle 默认闲置约 10 分钟后会由 `powerd` 进入休眠，在屏幕下方弹出「休眠中」方框并断开 Wi-Fi；原生界面 `framework` / `pillow` 也会在时钟或电量变化时覆盖重绘顶部状态栏。
+
+在 PW3（固件 `5.16.2.1.1` 实测）中，`framework` 与 `pillow` 均绑定在 `lab126_gui` 上，而 `wifid` 绑定在 `lab126` 上。开启 `KIOSK_MODE=1` 后，脚本启动时会自动执行：
+
+```sh
+lipc-set-prop com.lab126.powerd preventScreenSaver 1
+# 若配置了 FRONTLIGHT_LEVEL（如 0），同时设置阅读灯亮度
+stop lab126_gui 2>/dev/null || stop framework 2>/dev/null || true
+```
+
+这样会彻底去除顶部状态栏与「休眠中」弹窗，同时保持 Wi-Fi、SSH 与即时刷新在线，且不修改永久系统分区。推荐通过脚本一键启用与恢复：
+
+```sh
+# 启用专用看板模式（可选加 --frontlight 0 关闭前光省电）
+./scripts/setup-kindle.sh --enable-kiosk --kindle root@<KINDLE_IP>
+
+# 随时恢复正常看书界面与自动休眠（或直接长按电源键重启 Kindle）
+./scripts/setup-kindle.sh --restore-ui --kindle root@<KINDLE_IP>
+```
+
+> 保持 Wi-Fi 长连会增加待机耗电，建议关闭背光（`--frontlight 0`）或接电源摆放。
+
+### 深度休眠（实验性）
 
 明确验证 RTC、固件电源管理、唤醒后 Wi-Fi 恢复后，才设置 `SLEEP_MODE=rtcwake`。此模式尝试 `rtcwake -m mem -s N`，失败时回退普通 sleep。不能保证各 Kindle 固件支持标准 rtcwake；可能需要型号专用电源控制与 Wi-Fi 重连，需在真机完善。
 

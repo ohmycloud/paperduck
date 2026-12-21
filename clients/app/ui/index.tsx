@@ -1,7 +1,7 @@
 // The app's styled controls, built on nsh/base. Pages use these instead of styling
 // base components themselves; colors come from theme.json only.
-import { type JSX, Text, View } from "nsh";
-import { Button as BaseButton, DatePicker, Dialog, Input, Select } from "nsh/base";
+import { type JSX, Scroll, signal, Text, View } from "nsh";
+import { Button as BaseButton, DatePicker, Dialog, Input, Popover } from "nsh/base";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
 
@@ -91,31 +91,60 @@ export function SelectField<T extends string>(props: {
   onChange: (value: T) => void;
   testID?: string;
 }) {
+  const open = signal(false);
   const title = () => props.items.find((item) => item.value === props.value)?.title ?? "";
   return (
     <View class="gap-1">
       <FieldLabel label={props.label} />
-      <Select
-        items={props.items}
-        value={props.value}
-        onChange={({ value }) => {
-          if (value !== null) props.onChange(value as T);
-        }}
-        accessibilityLabel={props.label}
-        offset={4}
-        popupClass="rounded-(--radius) border border-border bg-popover p-1 shadow-md"
-        backdropClass="bg-foreground/30"
-        itemClass="rounded-md px-3 py-2 text-base text-popover-foreground focus:bg-accent selected:bg-accent"
+      <Popover
+        open={open()}
+        onOpenChange={({ open: next }) => open.set(next)}
+        placement="bottom"
+        align="end"
+        offset={6}
+        margin={12}
+        popupClass="min-w-52 max-h-72 rounded-(--radius) border border-border bg-popover p-1 shadow-md"
         trigger={
           <View
             testID={props.testID}
+            accessibilityLabel={props.label}
             class="min-h-11 flex-row items-center justify-between rounded-(--radius) border border-input bg-background px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Text class="text-base text-foreground">{title()}</Text>
-            <Text class="text-sm text-muted-foreground">▾</Text>
+            <Text class="text-sm text-muted-foreground">{open() ? "▴" : "▾"}</Text>
           </View>
         }
-      />
+      >
+        <Scroll class="max-h-64">
+          <View class="gap-0.5">
+            <Each of={props.items} key={(item) => item.value}>
+              {(item) => {
+                const selected = () => item().value === props.value;
+                return (
+                  <BaseButton
+                    onPress={() => {
+                      props.onChange(item().value);
+                      open.set(false);
+                    }}
+                    testID={props.testID ? `${props.testID}-option-${item().value}` : undefined}
+                    accessibilityLabel={item().title}
+                    class={`min-h-10 flex-row items-center justify-between gap-4 rounded-md px-3 py-2 ${
+                      selected() ? "bg-accent" : "active:bg-accent hover:bg-accent"
+                    }`}
+                  >
+                    <Text class={`text-base ${selected() ? "font-semibold text-foreground" : "text-popover-foreground"}`}>
+                      {item().title}
+                    </Text>
+                    <If when={selected()}>
+                      <Text class="text-sm font-semibold text-primary">✓</Text>
+                    </If>
+                  </BaseButton>
+                );
+              }}
+            </Each>
+          </View>
+        </Scroll>
+      </Popover>
     </View>
   );
 }

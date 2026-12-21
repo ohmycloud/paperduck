@@ -19,6 +19,8 @@ DEVICE_TOKEN=""
 FBINK_BIN="/usr/bin/fbink"
 INTERVAL=900
 FULL_REFRESH_EVERY=12
+KIOSK_MODE=0
+FRONTLIGHT_LEVEL=""
 MODE="install"
 
 usage() {
@@ -44,9 +46,13 @@ Device options (for install mode):
   --fbink PATH            Path to fbink on Kindle (default: /usr/bin/fbink)
   --interval SECONDS      Initial polling interval (default: 900)
   --full-refresh N        Full flashing refresh every N draws (default: 12)
+  --kiosk                 Enable dedicated dashboard mode (KIOSK_MODE=1: no sleep, no status bar)
+  --frontlight N          Optional frontlight level in kiosk mode (e.g. 0 to turn off light)
 
 Modes (default: install):
   --upgrade-script        Only update /mnt/us/paperduck/paperduck.sh (keeps paperduck.conf) and restart
+  --enable-kiosk          Turn on KIOSK_MODE=1 in existing paperduck.conf, sync paperduck.sh, and restart
+  --restore-ui            Stop Paperduck, re-enable Kindle sleep, and start lab126_gui (normal reading UI)
   --refresh-test          Trigger POST /api/devices/refresh and verify Kindle updates within 3s
   --status                Show running Paperduck processes, refresh count, and recent log
   --start                 Start detached Paperduck daemon on Kindle
@@ -79,7 +85,11 @@ while [ "$#" -gt 0 ]; do
         --fbink) FBINK_BIN="$2"; shift 2 ;;
         --interval) INTERVAL="$2"; shift 2 ;;
         --full-refresh) FULL_REFRESH_EVERY="$2"; shift 2 ;;
+        --kiosk) KIOSK_MODE=1; shift ;;
+        --frontlight) FRONTLIGHT_LEVEL="$2"; shift 2 ;;
         --upgrade-script) MODE="upgrade-script"; shift ;;
+        --enable-kiosk) MODE="enable-kiosk"; KIOSK_MODE=1; shift ;;
+        --restore-ui) MODE="restore-ui"; shift ;;
         --refresh-test) MODE="refresh-test"; shift ;;
         --status) MODE="status"; shift ;;
         --start) MODE="start"; shift ;;
@@ -196,6 +206,40 @@ case "$MODE" in
         echo "Script upgrade complete."
         exit 0
         ;;
+    enable-kiosk)
+        echo "==> Enabling KIOSK_MODE=1 (no sleep, no status bar) on $KINDLE_TARGET..."
+        stop_kindle_daemon
+        kindle_ssh 'mkdir -p /mnt/us/paperduck/state && cat > /mnt/us/paperduck/paperduck.sh && chmod 700 /mnt/us/paperduck/paperduck.sh' \
+            < "$ROOT_DIR/devices/kindle/paperduck.sh"
+        kindle_ssh "
+            CONF=/mnt/us/paperduck/paperduck.conf
+            if [ ! -f \"\$CONF\" ]; then echo 'Missing paperduck.conf; run full install first.' >&2; exit 1; fi
+            grep -v -E '^(KIOSK_MODE|FRONTLIGHT_LEVEL)=' \"\$CONF\" > \"\${CONF}.tmp\" || true
+            printf 'KIOSK_MODE=1\n' >> \"\${CONF}.tmp\"
+            if [ -n '${FRONTLIGHT_LEVEL}' ]; then
+                printf 'FRONTLIGHT_LEVEL=%s\n' '${FRONTLIGHT_LEVEL}' >> \"\${CONF}.tmp\"
+            fi
+            mv \"\${CONF}.tmp\" \"\$CONF\"
+            chmod 600 \"\$CONF\"
+        "
+        start_kindle_daemon
+        echo "Kiosk mode enabled! Restore normal Kindle UI anytime with: ./scripts/setup-kindle.sh --restore-ui --kindle $KINDLE_TARGET"
+        exit 0
+        ;;
+    restore-ui)
+        echo "==> Stopping Paperduck and restoring normal Kindle UI on $KINDLE_TARGET..."
+        stop_kindle_daemon
+        kindle_ssh '
+            if command -v lipc-set-prop >/dev/null 2>&1; then
+                lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true
+            fi
+            if command -v start >/dev/null 2>&1; then
+                start lab126_gui 2>/dev/null || start framework 2>/dev/null || true
+            fi
+        '
+        echo "Normal Kindle UI and sleep behavior restored."
+        exit 0
+        ;;
     refresh-test)
         if [ -z "$ROUTER_TARGET" ] || [ -z "$SERVER_URL" ]; then
             echo "--refresh-test requires --router root@<router-ip> (and optionally --server URL)." >&2
@@ -262,6 +306,8 @@ FBINK='${FBINK_BIN}'
 INTERVAL=${INTERVAL}
 FULL_REFRESH_EVERY=${FULL_REFRESH_EVERY}
 SLEEP_MODE=sleep
+KIOSK_MODE=${KIOSK_MODE}
+FRONTLIGHT_LEVEL='${FRONTLIGHT_LEVEL}'
 EOF
 
 echo "==> Stopping existing daemon and backing up old config on $KINDLE_TARGET..."

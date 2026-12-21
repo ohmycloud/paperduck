@@ -78,6 +78,12 @@ function fakeServer() {
       config = JSON.parse(r.body!);
       return { body: config };
     },
+    [`PUT ${BASE}/api/devices/*/config`]: (r: Request) => {
+      if (!authorized(r)) return unauthorized;
+      const dev = devices[0];
+      dev.config_override = r.body!;
+      return { body: JSON.parse(r.body!) };
+    },
     [`POST ${BASE}/api/ingredients`]: (r: Request) => {
       if (!authorized(r)) return unauthorized;
       const id = `new-${nextId++}`;
@@ -386,12 +392,16 @@ test("adds and clears meals, updates Kindle module selection, and pushes manual 
   await app.waitFor("text:已清空 2 条餐食计划");
   expect(server.meals.length).toBe(0);
 
-  // Switch Kindle render mode to meals-only in Settings.
+  // Switch Kindle render mode to meals-only in Settings, and test anchored dropdown selection.
   await app.press("id:tab-settings");
   await app.press("id:preset-meals");
   await app.press("id:save-config");
   await app.waitFor("text:显示设置已保存");
   expect(server.getConfig().modules).toEqual(["meals"]);
+
+  await app.press("id:config-target");
+  await app.press("id:config-target-option-kindle-1");
+  await app.waitFor("id:reset-config");
 
   // Push immediate screen refresh.
   await app.press("id:push-refresh");

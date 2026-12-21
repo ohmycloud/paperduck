@@ -21,6 +21,8 @@ INTERVAL=${INTERVAL:-900}
 FULL_REFRESH_EVERY=${FULL_REFRESH_EVERY:-12}
 SLEEP_MODE=${SLEEP_MODE:-sleep}
 WAIT_CHUNK=${WAIT_CHUNK:-60}
+KIOSK_MODE=${KIOSK_MODE:-0}
+FRONTLIGHT_LEVEL=${FRONTLIGHT_LEVEL:-}
 case "$INTERVAL:$FULL_REFRESH_EVERY:$WAIT_CHUNK" in *[!0-9:]*|:*|*:) echo "Invalid intervals" >&2; exit 1;; esac
 [ "$INTERVAL" -ge 60 ] && [ "$INTERVAL" -le 86400 ] && [ "$FULL_REFRESH_EVERY" -ge 1 ] && [ "$WAIT_CHUNK" -ge 1 ] && [ "$WAIT_CHUNK" -le 60 ] || exit 1
 case "$SERVER_URL" in
@@ -41,6 +43,24 @@ COUNT=0
 case "$COUNT" in ''|*[!0-9]*) COUNT=0;; esac
 REFRESH_NONCE=0
 FORCE_DRAW=0
+if [ "$ONCE" -eq 0 ] && [ "$KIOSK_MODE" = 1 ]; then
+    # Prevent automatic sleep ("休眠中") and stop Kindle UI (framework + pillow status bar)
+    # while keeping wifid/powerd/SSH running. Reversible via `setup-kindle.sh --restore-ui` or reboot.
+    if command -v lipc-set-prop >/dev/null 2>&1; then
+        lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null || true
+        case "$FRONTLIGHT_LEVEL" in
+            ''|*[!0-9]*) ;;
+            *) lipc-set-prop com.lab126.powerd flIntensity "$FRONTLIGHT_LEVEL" 2>/dev/null || true ;;
+        esac
+    fi
+    if command -v stop >/dev/null 2>&1; then
+        stop lab126_gui 2>/dev/null || stop framework 2>/dev/null || true
+        sleep 4
+    fi
+    # Force a clean full-screen draw once the Kindle UI layer has exited.
+    FORCE_DRAW=1
+    COUNT=0
+fi
 while :; do
     ETAG=""
     # ETag is only valid after a frame has actually been displayed; manual refresh forces a fresh draw.
